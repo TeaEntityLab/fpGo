@@ -62,3 +62,21 @@ func TestStreamRemoveChained(t *testing.T) {
 	assert.Equal(t, []int{3, 4, 5}, got)
 	assert.Equal(t, []int{1, 2, 3, 4, 5}, s.ToArray(), "original intact")
 }
+
+func TestStreamConcatKeepsInputsIndependent(t *testing.T) {
+	head := []int{1, 2, 9}
+	tail := []int{3}
+	s := StreamFromArray(head[:2])
+	result := s.Concat(nil, tail, []int{})
+	assert.Equal(t, []int{1, 2, 3}, result.ToArray())
+	assert.Equal(t, []int{1, 2, 9}, head)
+
+	(*result)[0] = 7
+	tail[0] = 8
+	assert.Equal(t, []int{1, 2, 9}, head)
+	assert.Equal(t, []int{7, 2, 3}, result.ToArray())
+
+	emptyTail := s.Concat(nil)
+	(*emptyTail)[0] = 6
+	assert.Equal(t, []int{1, 2}, s.ToArray())
+}

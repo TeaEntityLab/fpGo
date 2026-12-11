@@ -1,6 +1,7 @@
 package fpgo
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -118,4 +119,18 @@ func TestNumericIncludesUintAndUintptr(t *testing.T) {
 	assert.Equal(t, uint(9), Max[uint](1, 9, 3))
 	assert.Equal(t, uintptr(2), Min[uintptr](5, 2, 7))
 	assert.Equal(t, []uint{1, 3, 5}, Range[uint](1, 6, 2))
+}
+
+func TestIsEqualMapRequiresPresentKeys(t *testing.T) {
+	assert.False(t, IsEqualMap(map[int]int{1: 0}, map[int]int{2: 0}))
+	assert.True(t, IsEqualMap(map[int]int{1: 0}, map[int]int{1: 0}))
+	assert.False(t, IsEqualMap(map[int]int(nil), map[int]int{}))
+	assert.False(t, IsEqualMap(map[int]int{}, map[int]int{}))
+}
+
+func TestIsEqualMapNaNIsNotEqual(t *testing.T) {
+	values := map[int]float64{1: math.NaN()}
+	assert.False(t, IsEqualMap(values, values))
+	keys := map[float64]int{math.NaN(): 1}
+	assert.False(t, IsEqualMap(keys, keys))
 }

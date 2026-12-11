@@ -507,6 +507,24 @@ func TestStreamForInterface_Concat(t *testing.T) {
 	assert.Equal(t, 4, result.Len())
 }
 
+func TestStreamForInterfaceConcatKeepsInputsIndependent(t *testing.T) {
+	head := []interface{}{1, nil, 9}
+	tail := []interface{}{3}
+	s := StreamForInterface.FromArray(head[:2])
+	result := s.Concat(nil, tail, []interface{}{})
+	assert.Equal(t, []interface{}{1, nil, 3}, result.ToArray())
+	assert.Equal(t, []interface{}{1, nil, 9}, head)
+
+	(*result)[0] = 7
+	tail[0] = 8
+	assert.Equal(t, []interface{}{1, nil, 9}, head)
+	assert.Equal(t, []interface{}{7, nil, 3}, result.ToArray())
+
+	emptyTail := s.Concat(nil)
+	(*emptyTail)[0] = 6
+	assert.Equal(t, []interface{}{1, nil}, s.ToArray())
+}
+
 func TestStreamForInterface_Extend(t *testing.T) {
 	s1 := StreamForInterface.FromArrayInt([]int{1, 2})
 	s2 := StreamForInterface.FromArrayInt([]int{3, 4})
