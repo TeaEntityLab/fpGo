@@ -134,3 +134,31 @@ func TestIsEqualMapNaNIsNotEqual(t *testing.T) {
 	keys := map[float64]int{math.NaN(): 1}
 	assert.False(t, IsEqualMap(keys, keys))
 }
+
+func TestLargeSetOperationsKeepOrderAndDeduplicate(t *testing.T) {
+	first, second, third := make([]int, 256), make([]int, 256), make([]int, 256)
+	for i := range first {
+		first[i], second[i], third[i] = 9, 99, 98
+	}
+	copy(first, []int{9, 4, 2, 4, 6, 7, 3, 1, 8})
+	copy(second, []int{4, 7, 7, 6, 1, 2})
+	copy(third, []int{7, 4, 4, 9, 5, 1})
+	assert.Equal(t, []int{3, 8}, Difference(first, second, third))
+	assert.Equal(t, []int{4, 7, 1}, Intersection(first, second, third))
+	assert.Nil(t, Difference(first, first))
+	assert.Nil(t, Intersection(first, []int{}, second))
+}
+
+func TestLargeSetOperationsPreserveNonReflexiveKeys(t *testing.T) {
+	first, second := make([]float64, 256), make([]float64, 256)
+	nan := math.NaN()
+	copy(first, []float64{nan, 3, nan, 4})
+	copy(second, []float64{nan, 3})
+	result := Difference(first, second)
+	if assert.Len(t, result, 3) {
+		assert.True(t, math.IsNaN(result[0]))
+		assert.True(t, math.IsNaN(result[1]))
+		assert.Equal(t, float64(4), result[2])
+	}
+	assert.Equal(t, []float64{3, 0}, Intersection(first, second))
+}

@@ -285,6 +285,9 @@ func Difference[T comparable](arrList ...[]T) []T {
 	if len(arrList) == 1 {
 		return Distinct(arrList[0]...)
 	}
+	if shouldIndexSetOperation(arrList) {
+		return indexedSetOperation(arrList, false)
+	}
 
 	var newList []T
 	// 1st loop iterates items in 1st array
@@ -589,6 +592,9 @@ func Intersection[T comparable](inputList ...[]T) []T {
 		}
 		return newList
 	}
+	if shouldIndexSetOperation(inputList) {
+		return indexedSetOperation(inputList, true)
+	}
 
 	resultMap := make(map[T]interface{})
 	var newList []T
@@ -616,6 +622,98 @@ func Intersection[T comparable](inputList ...[]T) []T {
 		}
 	}
 	return newList
+}
+
+// Keep the scan for small or skewed inputs and for types whose interface
+// fields can make hashing panic even where the original comparisons succeed.
+func shouldIndexSetOperation[T comparable](lists [][]T) bool {
+	const minIndexedSetSize = 256
+	if len(lists[0]) < minIndexedSetSize {
+		return false
+	}
+	for _, list := range lists[1:] {
+		if len(list) >= minIndexedSetSize {
+			return setKeyAlwaysComparable(reflect.TypeOf((*T)(nil)).Elem())
+		}
+	}
+	return false
+}
+
+func setKeyAlwaysComparable(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Interface, reflect.Slice, reflect.Map, reflect.Func:
+		return false
+	case reflect.Array:
+		return setKeyAlwaysComparable(t.Elem())
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			if !setKeyAlwaysComparable(t.Field(i).Type) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func indexedSetOperation[T comparable](lists [][]T, intersection bool) []T {
+	first := lists[0]
+	candidates := make(map[T]int)
+	nonReflexive := 0
+	for i, v := range first {
+		if i > 0 && v == first[i-1] {
+			continue
+		}
+		if v == v {
+			candidates[v] = 0
+		} else if !intersection {
+			nonReflexive++
+		}
+	}
+
+	remaining := len(candidates)
+	for i, list := range lists[1:] {
+		if remaining == 0 {
+			break
+		}
+		if intersection {
+			matched := 0
+			for _, v := range list {
+				if round, ok := candidates[v]; ok && round == i {
+					candidates[v] = i + 1
+					matched++
+					if matched == remaining {
+						break
+					}
+				}
+			}
+			remaining = matched
+		} else {
+			for _, v := range list {
+				delete(candidates, v)
+				if len(candidates) == 0 {
+					break
+				}
+			}
+			remaining = len(candidates)
+		}
+	}
+
+	if remaining+nonReflexive == 0 {
+		return nil
+	}
+
+	result := make([]T, 0, remaining+nonReflexive)
+	for _, v := range first {
+		// Non-reflexive keys never match, including other NaNs. Keep every
+		// occurrence in a difference, just as the scan does.
+		if nonReflexive > 0 && v != v {
+			result = append(result, v)
+		} else if round, ok := candidates[v]; ok && (!intersection || round == len(lists)-1) {
+			result = append(result, v)
+			delete(candidates, v)
+		}
+	}
+	return result
 }
 
 // IntersectionForInterface return a set that is the intersection of the input sets
