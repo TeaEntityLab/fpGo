@@ -52,36 +52,22 @@ type PMapOption struct {
 
 // Compose Compose the functions from right to left (Math: f(g(x)) Compose: Compose(f, g)(x))
 func Compose(fnList ...func(...interface{}) []interface{}) func(...interface{}) []interface{} {
-	if len(fnList) == 0 {
-		return func(s ...interface{}) []interface{} { return s }
-	}
 	return func(s ...interface{}) []interface{} {
-		f := fnList[0]
-		nextFnList := fnList[1:]
-
-		if len(fnList) == 1 {
-			return f(s...)
+		// Apply right to left in place: recursing built a closure per stage.
+		for i := len(fnList) - 1; i >= 0; i-- {
+			s = fnList[i](s...)
 		}
-
-		return f(Compose(nextFnList...)(s...)...)
+		return s
 	}
 }
 
 // Pipe Pipe the functions from left to right
 func Pipe(fnList ...func(...interface{}) []interface{}) func(...interface{}) []interface{} {
-	if len(fnList) == 0 {
-		return func(s ...interface{}) []interface{} { return s }
-	}
 	return func(s ...interface{}) []interface{} {
-		lastIndex := len(fnList) - 1
-		f := fnList[lastIndex]
-		nextFnList := fnList[:lastIndex]
-
-		if len(fnList) == 1 {
-			return f(s...)
+		for _, f := range fnList {
+			s = f(s...)
 		}
-
-		return f(Pipe(nextFnList...)(s...)...)
+		return s
 	}
 }
 
@@ -266,12 +252,12 @@ func Distinct(list ...interface{}) []interface{} {
 	maxLen := len(list)
 	result := make([]interface{}, maxLen)
 	if maxLen > 0 {
-		s := make(map[interface{}]bool)
+		s := make(map[interface{}]struct{})
 
 		for _, v := range list {
-			if !s[v] {
+			if _, seen := s[v]; !seen {
 				result[resultIndex] = v
-				s[v] = true
+				s[v] = struct{}{}
 
 				resultIndex++
 			}
@@ -295,12 +281,12 @@ func IsDistinct(list ...interface{}) bool {
 		return false
 	}
 
-	s := make(map[interface{}]bool)
+	s := make(map[interface{}]struct{})
 	for _, v := range list {
 		if _, ok := s[v]; ok {
 			return false
 		}
-		s[v] = true
+		s[v] = struct{}{}
 	}
 	return true
 }
@@ -311,7 +297,16 @@ func IsDistinct(list ...interface{}) bool {
 //
 //	DropEq(1, 1, 2, 3, 1) // returns [2, 3]
 func DropEq(num interface{}, list ...interface{}) []interface{} {
-	var newList []interface{}
+	kept := 0
+	for _, v := range list {
+		if v != num {
+			kept++
+		}
+	}
+	if kept == 0 {
+		return nil
+	}
+	newList := make([]interface{}, 0, kept)
 	for _, v := range list {
 		if v != num {
 			newList = append(newList, v)
@@ -1070,10 +1065,10 @@ func TakeLast(count int, list ...interface{}) []interface{} {
 // Union return a set that is the union of the input sets
 // repeated value within list parameter will be ignored
 func Union(arrList ...[]interface{}) []interface{} {
-	resultMap := make(map[interface{}]interface{})
+	resultMap := make(map[interface{}]struct{})
 	for _, arr := range arrList {
 		for _, v := range arr {
-			resultMap[v] = true
+			resultMap[v] = struct{}{}
 		}
 	}
 
@@ -1105,7 +1100,7 @@ var ErrZipLengthMismatch = errors.New("zip: slices must have equal length")
 // It returns ErrZipEmptyList if either slice is empty, or ErrZipLengthMismatch if the
 // slices differ in length.
 func Zip(list1 []interface{}, list2 []interface{}) (map[interface{}]interface{}, error) {
-	newMap := make(map[interface{}]interface{})
+	newMap := make(map[interface{}]interface{}, len(list1))
 
 	len1 := len(list1)
 	len2 := len(list2)
@@ -1140,11 +1135,11 @@ func GroupBy(grouper TransformerFunctor, list ...interface{}) map[interface{}][]
 func UniqBy(identify TransformerFunctor, list ...interface{}) []interface{} {
 	var id interface{}
 	result := make([]interface{}, 0)
-	identifiers := make(map[interface{}]bool)
+	identifiers := make(map[interface{}]struct{})
 	for _, v := range list {
 		id = identify(v)
 		if _, ok := identifiers[id]; !ok {
-			identifiers[id] = true
+			identifiers[id] = struct{}{}
 			result = append(result, v)
 		}
 	}
@@ -1169,16 +1164,24 @@ func Prepend(element interface{}, list []interface{}) []interface{} {
 
 // Partition splits elements into two groups - one where the predicate is satisfied and one where the predicate is not
 func Partition(predicate Predicate, list ...interface{}) [][]interface{} {
-	resultTrue := make([]interface{}, 0)
-	resultFalse := make([]interface{}, 0)
+	// One backing array: matches fill from the front, the rest from the back.
+	// Each result is capped so appending to one never writes into the other.
+	buf := make([]interface{}, len(list))
+	front, back := 0, len(list)
 	for _, v := range list {
 		if predicate(v) {
-			resultTrue = append(resultTrue, v)
+			buf[front] = v
+			front++
 		} else {
-			resultFalse = append(resultFalse, v)
+			back--
+			buf[back] = v
 		}
 	}
-	return [][]interface{}{resultTrue, resultFalse}
+	falses := buf[front:]
+	for i, j := 0, len(falses)-1; i < j; i, j = i+1, j-1 {
+		falses[i], falses[j] = falses[j], falses[i]
+	}
+	return [][]interface{}{buf[:front:front], falses}
 }
 
 // Tail returns the input slice with all elements except the first element

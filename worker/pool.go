@@ -252,6 +252,11 @@ func (workerPoolSelf *DefaultWorkerPool) generateWorkerWithMaximum(maximum int) 
 			workerPoolSelf.lock.Unlock()
 		}()
 
+		// One timer per worker, re-armed for each wait. A fresh NewTimer per
+		// job allocated and registered a timer on every loop iteration.
+		expiry := time.NewTimer(time.Hour)
+		defer expiry.Stop()
+
 		// Do Jobs
 	loopLabel:
 		for {
@@ -273,11 +278,17 @@ func (workerPoolSelf *DefaultWorkerPool) generateWorkerWithMaximum(maximum int) 
 				jobCh = jobQueue.GetChannel()
 			}
 
-			expiry := time.NewTimer(expiryDuration)
+			// Stop and drain before Reset: with pre-1.23 timer semantics a
+			// fire that raced the job arm can still sit in the channel.
+			if !expiry.Stop() {
+				select {
+				case <-expiry.C:
+				default:
+				}
+			}
+			expiry.Reset(expiryDuration)
 			select {
 			case job := <-jobCh:
-				// Stop the timer so the expiry arm does not leak until it fires
-				expiry.Stop()
 				if job != nil {
 					workerPoolSelf.lock.Lock()
 					isBusy = true

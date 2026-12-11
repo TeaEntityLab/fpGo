@@ -157,3 +157,30 @@ func TestLargeSetOperationsIgnoreIncomparableRightTypes(t *testing.T) {
 	assert.Equal(t, []interface{}{7}, Difference(first, second))
 	assert.Nil(t, Intersection(first, second))
 }
+
+func TestComposeAndPipeApplyInOrder(t *testing.T) {
+	add := func(n int) func(...interface{}) []interface{} {
+		return func(s ...interface{}) []interface{} { return append(s, n) }
+	}
+	assert.Equal(t, []interface{}{0, 3, 2, 1}, Compose(add(1), add(2), add(3))(0))
+	assert.Equal(t, []interface{}{0, 1, 2, 3}, Pipe(add(1), add(2), add(3))(0))
+	assert.Equal(t, []interface{}{7}, Compose()(7))
+	assert.Equal(t, []interface{}{7}, Pipe()(7))
+}
+
+func TestPartitionResultsAreIndependent(t *testing.T) {
+	parts := Partition(func(v interface{}) bool { return v.(int)%2 == 0 }, 1, 2, 3, 4, 5, 6, 7)
+	evens, odds := parts[0], parts[1]
+	assert.Equal(t, []interface{}{2, 4, 6}, evens)
+	assert.Equal(t, []interface{}{1, 3, 5, 7}, odds)
+	evens = append(evens, 100)
+	assert.Equal(t, []interface{}{1, 3, 5, 7}, odds, "appending to one group must not overwrite the other")
+	assert.Equal(t, [][]interface{}{{}, {}}, Partition(func(interface{}) bool { return true }))
+}
+
+func TestDedupeAndDropEqKeepNilForEmptyResults(t *testing.T) {
+	assert.Nil(t, Dedupe())
+	assert.Nil(t, DropEq(1, 1, 1))
+	assert.Equal(t, []interface{}{1, 2, 1}, Dedupe(1, 1, 2, 2, 1))
+	assert.Equal(t, []interface{}{2, 3}, DropEq(1, 1, 2, 3, 1))
+}
