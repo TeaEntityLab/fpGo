@@ -223,6 +223,9 @@ func Difference(arrList ...[]interface{}) []interface{} {
 	if len(arrList) == 1 {
 		return Distinct(arrList[0]...)
 	}
+	if shouldIndexSetOperation(arrList) {
+		return indexedSetOperation(arrList, false)
+	}
 
 	var newList []interface{}
 	// 1st loop iterates items in 1st array
@@ -483,6 +486,9 @@ func Intersection(inputList ...[]interface{}) []interface{} {
 		}
 		return newList
 	}
+	if shouldIndexSetOperation(inputList) {
+		return indexedSetOperation(inputList, true)
+	}
 
 	resultMap := make(map[interface{}]interface{})
 	var newList []interface{}
@@ -510,6 +516,118 @@ func Intersection(inputList ...[]interface{}) []interface{} {
 		}
 	}
 	return newList
+}
+
+func shouldIndexSetOperation(lists [][]interface{}) bool {
+	const minIndexedSetSize = 256
+	if len(lists[0]) < minIndexedSetSize {
+		return false
+	}
+	for _, list := range lists[1:] {
+		if len(list) >= minIndexedSetSize {
+			// A first-list key containing an incomparable dynamic value must
+			// keep the scan's comparison behavior rather than be hashed.
+			var lastType reflect.Type
+			for _, value := range lists[0] {
+				t := reflect.TypeOf(value)
+				if t != lastType && t != nil && !setKeyAlwaysComparable(t) {
+					return false
+				}
+				lastType = t
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func setKeyAlwaysComparable(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Interface, reflect.Slice, reflect.Map, reflect.Func:
+		return false
+	case reflect.Array:
+		return setKeyAlwaysComparable(t.Elem())
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			if !setKeyAlwaysComparable(t.Field(i).Type) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func indexedSetOperation(lists [][]interface{}, intersection bool) []interface{} {
+	first := lists[0]
+	candidates := make(map[interface{}]int)
+	nonReflexive := 0
+	for i, v := range first {
+		if i > 0 && v == first[i-1] {
+			continue
+		}
+		if v == v {
+			candidates[v] = 0
+		} else if !intersection {
+			nonReflexive++
+		}
+	}
+
+	remaining := len(candidates)
+	var lastType reflect.Type
+	safe := true
+	for i, list := range lists[1:] {
+		if remaining == 0 {
+			break
+		}
+		matched := 0
+		for _, v := range list {
+			t := reflect.TypeOf(v)
+			if t != lastType {
+				lastType = t
+				safe = t == nil || setKeyAlwaysComparable(t)
+			}
+			if !safe {
+				// This type cannot occur among the validated first-list keys.
+				continue
+			}
+			if intersection {
+				if round, ok := candidates[v]; ok && round == i {
+					candidates[v] = i + 1
+					matched++
+					if matched == remaining {
+						break
+					}
+				}
+			} else {
+				delete(candidates, v)
+				if len(candidates) == 0 {
+					break
+				}
+			}
+		}
+		if intersection {
+			remaining = matched
+		} else {
+			remaining = len(candidates)
+		}
+	}
+
+	if remaining+nonReflexive == 0 {
+		return nil
+	}
+
+	result := make([]interface{}, 0, remaining+nonReflexive)
+	for _, v := range first {
+		// Non-reflexive keys never match, including other NaNs. Keep every
+		// occurrence in a difference, just as the scan does.
+		if nonReflexive > 0 && v != v {
+			result = append(result, v)
+		} else if round, ok := candidates[v]; ok && (!intersection || round == len(lists)-1) {
+			result = append(result, v)
+			delete(candidates, v)
+		}
+	}
+	return result
 }
 
 // IntersectionMapByKey return a set that is the intersection of the input sets

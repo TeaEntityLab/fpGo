@@ -101,3 +101,59 @@ func TestIsEqualMapNaNIsNotEqual(t *testing.T) {
 	keys := map[interface{}]interface{}{math.NaN(): 1}
 	assert.False(t, IsEqualMap(keys, keys))
 }
+
+func TestLargeSetOperationsKeepOrderAndDeduplicate(t *testing.T) {
+	first, second, third := make([]interface{}, 256), make([]interface{}, 256), make([]interface{}, 256)
+	for i := range first {
+		first[i], second[i], third[i] = 9, 99, 98
+	}
+	copy(first, []interface{}{9, 4, 2, 4, 6, 7, 3, 1, 8})
+	copy(second, []interface{}{4, 7, 7, 6, 1, 2})
+	copy(third, []interface{}{7, 4, 4, 9, 5, 1})
+	assert.Equal(t, []interface{}{3, 8}, Difference(first, second, third))
+	assert.Equal(t, []interface{}{4, 7, 1}, Intersection(first, second, third))
+	assert.Nil(t, Difference(first, first))
+	assert.Nil(t, Intersection(first, nil, second))
+}
+
+func TestLargeSetOperationsPreserveNonReflexiveKeys(t *testing.T) {
+	first, second := make([]interface{}, 256), make([]interface{}, 256)
+	nan := math.NaN()
+	copy(first, []interface{}{nan, 3, nan, 4})
+	copy(second, []interface{}{nan, 3})
+	result := Difference(first, second)
+	if assert.Len(t, result, 3) {
+		assert.True(t, math.IsNaN(result[0].(float64)))
+		assert.True(t, math.IsNaN(result[1].(float64)))
+		assert.Equal(t, 4, result[2])
+	}
+	assert.Equal(t, []interface{}{3, nil}, Intersection(first, second))
+}
+
+func TestLargeSetOperationsKeepMixedTypeComparisonSemantics(t *testing.T) {
+	type key struct{ value interface{} }
+	first, second := make([]interface{}, 256), make([]interface{}, 256)
+	for i := range first {
+		first[i], second[i] = key{7}, 9
+	}
+	second[0] = []int{1}
+	second[1] = key{[]int{1}}
+	assert.Equal(t, []interface{}{key{7}}, Difference(first, second))
+	assert.Nil(t, Intersection(first, second))
+
+	first[0] = []int{2}
+	assert.Panics(t, func() { Difference(first, second) })
+	assert.Panics(t, func() { Intersection(first, second) })
+}
+
+func TestLargeSetOperationsIgnoreIncomparableRightTypes(t *testing.T) {
+	first, second := make([]interface{}, 256), make([]interface{}, 256)
+	for i := range first {
+		first[i], second[i] = 7, 9
+	}
+	second[0] = []int{1}
+	second[1] = struct{ value interface{} }{[]int{1}}
+
+	assert.Equal(t, []interface{}{7}, Difference(first, second))
+	assert.Nil(t, Intersection(first, second))
+}
