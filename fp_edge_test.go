@@ -162,3 +162,30 @@ func TestLargeSetOperationsPreserveNonReflexiveKeys(t *testing.T) {
 	}
 	assert.Equal(t, []float64{3, 0}, Intersection(first, second))
 }
+
+func TestComposeAndPipeApplyInOrder(t *testing.T) {
+	add := func(n int) func(...int) []int {
+		return func(s ...int) []int { return append(s, n) }
+	}
+	assert.Equal(t, []int{0, 3, 2, 1}, Compose(add(1), add(2), add(3))(0))
+	assert.Equal(t, []int{0, 1, 2, 3}, Pipe(add(1), add(2), add(3))(0))
+	assert.Equal(t, []int{7}, Compose[int]()(7))
+	assert.Equal(t, []int{7}, Pipe[int]()(7))
+}
+
+func TestPartitionResultsAreIndependent(t *testing.T) {
+	parts := Partition(func(v int) bool { return v%2 == 0 }, 1, 2, 3, 4, 5, 6, 7)
+	evens, odds := parts[0], parts[1]
+	assert.Equal(t, []int{2, 4, 6}, evens)
+	assert.Equal(t, []int{1, 3, 5, 7}, odds)
+	evens = append(evens, 100)
+	assert.Equal(t, []int{1, 3, 5, 7}, odds, "appending to one group must not overwrite the other")
+	assert.Equal(t, [][]int{{}, {}}, Partition(func(int) bool { return true }))
+}
+
+func TestDedupeAndDropEqKeepNilForEmptyResults(t *testing.T) {
+	assert.Nil(t, Dedupe[int]())
+	assert.Nil(t, DropEq(1, 1, 1))
+	assert.Equal(t, []int{1, 2, 1}, Dedupe(1, 1, 2, 2, 1))
+	assert.Equal(t, []int{2, 3}, DropEq(1, 1, 2, 3, 1))
+}

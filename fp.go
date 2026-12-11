@@ -74,18 +74,11 @@ type PMapOption struct {
 // Compose Compose the functions from right to left (Math: f(g(x)) Compose: Compose(f, g)(x))
 func Compose[T any](fnList ...func(...T) []T) func(...T) []T {
 	return func(s ...T) []T {
-		if len(fnList) == 0 {
-			return s
+		// Apply right to left in place: recursing built a closure per stage.
+		for i := len(fnList) - 1; i >= 0; i-- {
+			s = fnList[i](s...)
 		}
-
-		f := fnList[0]
-		nextFnList := fnList[1:]
-
-		if len(fnList) == 1 {
-			return f(s...)
-		}
-
-		return f(Compose(nextFnList...)(s...)...)
+		return s
 	}
 }
 
@@ -97,19 +90,10 @@ func ComposeInterface(fnList ...func(...interface{}) []interface{}) func(...inte
 // Pipe Pipe the functions from left to right
 func Pipe[T any](fnList ...func(...T) []T) func(...T) []T {
 	return func(s ...T) []T {
-		if len(fnList) == 0 {
-			return s
+		for _, f := range fnList {
+			s = f(s...)
 		}
-
-		lastIndex := len(fnList) - 1
-		f := fnList[lastIndex]
-		nextFnList := fnList[:lastIndex]
-
-		if len(fnList) == 1 {
-			return f(s...)
-		}
-
-		return f(Pipe(nextFnList...)(s...)...)
+		return s
 	}
 }
 
@@ -262,9 +246,17 @@ func Sort[T any](fn Comparator[T], input []T) {
 
 // Dedupe Returns a new list removing consecutive duplicates in list.
 func Dedupe[T comparable](list ...T) []T {
-	var newList []T
-
 	lenList := len(list)
+	if lenList == 0 {
+		return nil
+	}
+	count := 1
+	for i := 1; i < lenList; i++ {
+		if list[i] != list[i-1] {
+			count++
+		}
+	}
+	newList := make([]T, 0, count)
 	for i := 0; i < lenList; i++ {
 		if i+1 < lenList && list[i] == list[i+1] {
 			continue
@@ -328,12 +320,12 @@ func Distinct[T comparable](list ...T) []T {
 	maxLen := len(list)
 	result := make([]T, maxLen)
 	if maxLen > 0 {
-		s := make(map[T]bool)
+		s := make(map[T]struct{})
 
 		for _, v := range list {
-			if !s[v] {
+			if _, seen := s[v]; !seen {
 				result[resultIndex] = v
-				s[v] = true
+				s[v] = struct{}{}
 
 				resultIndex++
 			}
@@ -386,12 +378,12 @@ func IsDistinct[T comparable](list ...T) bool {
 		return false
 	}
 
-	s := make(map[T]bool)
+	s := make(map[T]struct{})
 	for _, v := range list {
 		if _, ok := s[v]; ok {
 			return false
 		}
-		s[v] = true
+		s[v] = struct{}{}
 	}
 	return true
 }
@@ -402,7 +394,16 @@ func IsDistinct[T comparable](list ...T) bool {
 //
 //	DropEq(1, 1, 2, 3, 1) // returns [2, 3]
 func DropEq[T comparable](num T, list ...T) []T {
-	var newList []T
+	kept := 0
+	for _, v := range list {
+		if v != num {
+			kept++
+		}
+	}
+	if kept == 0 {
+		return nil
+	}
+	newList := make([]T, 0, kept)
 	for _, v := range list {
 		if v != num {
 			newList = append(newList, v)
@@ -1393,10 +1394,10 @@ func TakeLast[T any](count int, list ...T) []T {
 // Union return a set that is the union of the input sets
 // repeated value within list parameter will be ignored
 func Union[T comparable](arrList ...[]T) []T {
-	resultMap := make(map[T]interface{})
+	resultMap := make(map[T]struct{})
 	for _, arr := range arrList {
 		for _, v := range arr {
-			resultMap[v] = true
+			resultMap[v] = struct{}{}
 		}
 	}
 
@@ -1423,7 +1424,7 @@ var ErrZipEmptyList = errors.New("zip: both slices must be non-empty")
 var ErrZipLengthMismatch = errors.New("zip: slices must have equal length")
 
 func Zip[T comparable, R any](list1 []T, list2 []R) (map[T]R, error) {
-	newMap := make(map[T]R)
+	newMap := make(map[T]R, len(list1))
 
 	len1 := len(list1)
 	len2 := len(list2)
@@ -1458,11 +1459,11 @@ func GroupBy[T any, R comparable](grouper TransformerFunctor[T, R], list ...T) m
 func UniqBy[T any, R comparable](identify TransformerFunctor[T, R], list ...T) []T {
 	var id R
 	result := make([]T, 0)
-	identifiers := make(map[R]bool)
+	identifiers := make(map[R]struct{})
 	for _, v := range list {
 		id = identify(v)
 		if _, ok := identifiers[id]; !ok {
-			identifiers[id] = true
+			identifiers[id] = struct{}{}
 			result = append(result, v)
 		}
 	}
@@ -1487,16 +1488,24 @@ func Prepend[T any](element T, list []T) []T {
 
 // Partition splits elements into two groups - one where the predicate is satisfied and one where the predicate is not
 func Partition[T any](predicate Predicate[T], list ...T) [][]T {
-	resultTrue := make([]T, 0)
-	resultFalse := make([]T, 0)
+	// One backing array: matches fill from the front, the rest from the back.
+	// Each result is capped so appending to one never writes into the other.
+	buf := make([]T, len(list))
+	front, back := 0, len(list)
 	for _, v := range list {
 		if predicate(v) {
-			resultTrue = append(resultTrue, v)
+			buf[front] = v
+			front++
 		} else {
-			resultFalse = append(resultFalse, v)
+			back--
+			buf[back] = v
 		}
 	}
-	return [][]T{resultTrue, resultFalse}
+	falses := buf[front:]
+	for i, j := 0, len(falses)-1; i < j; i, j = i+1, j-1 {
+		falses[i], falses[j] = falses[j], falses[i]
+	}
+	return [][]T{buf[:front:front], falses}
 }
 
 // Tail returns the input slice with all elements except the first element
