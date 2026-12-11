@@ -1,6 +1,7 @@
 package fpgo
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -84,4 +85,19 @@ func TestIntersectionBranches(t *testing.T) {
 		[]interface{}{1, 2, 3, 4},
 		[]interface{}{2, 3, 5},
 	))
+}
+
+func TestIsEqualMapRequiresPresentKeys(t *testing.T) {
+	zero := map[interface{}]interface{}{1: 0}
+	assert.False(t, IsEqualMap(zero, map[interface{}]interface{}{2: 0}))
+	assert.True(t, IsEqualMap(zero, map[interface{}]interface{}{1: 0}))
+	assert.False(t, IsEqualMap(nil, map[interface{}]interface{}{}))
+	assert.False(t, IsEqualMap(map[interface{}]interface{}{}, map[interface{}]interface{}{}))
+}
+
+func TestIsEqualMapNaNIsNotEqual(t *testing.T) {
+	values := map[interface{}]interface{}{1: math.NaN()}
+	assert.False(t, IsEqualMap(values, values))
+	keys := map[interface{}]interface{}{math.NaN(): 1}
+	assert.False(t, IsEqualMap(keys, keys))
 }

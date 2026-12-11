@@ -401,23 +401,13 @@ func IsEqual(list1, list2 []interface{}) bool {
 
 // IsEqualMap Returns true if both maps are equal else returns false
 func IsEqualMap(map1, map2 map[interface{}]interface{}) bool {
-	len1 := len(map1)
-	len2 := len(map2)
-
-	if len1 == 0 || len2 == 0 || len1 != len2 {
+	if len(map1) == 0 || len(map1) != len(map2) {
 		return false
 	}
 
-	for k1, v1 := range map1 {
-		found := false
-		for k2, v2 := range map2 {
-			if k1 == k2 && v1 == v2 {
-				found = true
-				break
-			}
-		}
-
-		if !found {
+	for key, value := range map1 {
+		other, ok := map2[key]
+		if !ok || value != other {
 			return false
 		}
 	}

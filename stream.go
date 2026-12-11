@@ -270,7 +270,7 @@ func (streamSelf *StreamDef) Concat(slices ...[]interface{}) *StreamDef {
 		return streamSelf
 	}
 
-	return Stream.FromArray(Concat(streamSelf.ToArray(), slices...))
+	return Stream.FromArray(Concat(*streamSelf, slices...))
 }
 
 // Extend Extend Stream by another Stream(s)

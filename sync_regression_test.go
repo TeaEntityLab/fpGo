@@ -146,6 +146,26 @@ func TestSyncStreamRemoveDoesNotMutateOrAlias(t *testing.T) {
 	assert.Equal(t, []interface{}{1, 2, 3, 4, 5}, s.ToArray(), "result must not alias the receiver")
 }
 
+func TestStreamConcatKeepsInputsIndependent(t *testing.T) {
+	head := []interface{}{1, nil, 9}
+	tail := []interface{}{3}
+	s := Stream.FromArray(head[:2])
+	assert.Same(t, s, s.Concat())
+
+	result := s.Concat(nil, tail, []interface{}{})
+	assert.Equal(t, []interface{}{1, nil, 3}, result.ToArray())
+	assert.Equal(t, []interface{}{1, nil, 9}, head)
+
+	(*result)[0] = 7
+	tail[0] = 8
+	assert.Equal(t, []interface{}{1, nil, 9}, head)
+	assert.Equal(t, []interface{}{7, nil, 3}, result.ToArray())
+
+	emptyTail := s.Concat(nil)
+	(*emptyTail)[0] = 6
+	assert.Equal(t, []interface{}{1, nil}, s.ToArray())
+}
+
 // Ported from the generics branch: spawn ids must be unique under a burst.
 
 func TestSyncActorSpawnIDsUniqueUnderBurst(t *testing.T) {
