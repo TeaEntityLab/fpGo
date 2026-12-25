@@ -107,6 +107,7 @@ func NewDefaultWorkerPool(jobQueue *fpgo.BufferedChannelQueue[func()], settings 
 func (workerPoolSelf *DefaultWorkerPool) trySpawn() {
 	workerPoolSelf.lock.RLock()
 	batchSize := workerPoolSelf.workerBatchSize
+	workerCount := workerPoolSelf.workerCount
 	var expectedWorkerCount int
 	if batchSize > 0 {
 		expectedWorkerCount = workerPoolSelf.jobQueue.Count() / batchSize
@@ -129,8 +130,8 @@ func (workerPoolSelf *DefaultWorkerPool) trySpawn() {
 	}
 	workerPoolSelf.lock.RUnlock()
 
-	if workerPoolSelf.workerCount < expectedWorkerCount {
-		for i := workerPoolSelf.workerCount; i < expectedWorkerCount; i++ {
+	if workerCount < expectedWorkerCount {
+		for i := workerCount; i < expectedWorkerCount; i++ {
 			workerPoolSelf.generateWorkerWithMaximum(expectedWorkerCount)
 		}
 	}
@@ -138,7 +139,10 @@ func (workerPoolSelf *DefaultWorkerPool) trySpawn() {
 
 // PreAllocWorkerSize PreAllocate Workers
 func (workerPoolSelf *DefaultWorkerPool) PreAllocWorkerSize(preAllocWorkerSize int) {
-	for i := workerPoolSelf.workerCount; i < preAllocWorkerSize; i++ {
+	workerPoolSelf.lock.RLock()
+	workerCount := workerPoolSelf.workerCount
+	workerPoolSelf.lock.RUnlock()
+	for i := workerCount; i < preAllocWorkerSize; i++ {
 		workerPoolSelf.generateWorkerWithMaximum(preAllocWorkerSize)
 	}
 }
@@ -157,12 +161,20 @@ func (workerPoolSelf *DefaultWorkerPool) spawnLoop() {
 
 		workerPoolSelf.trySpawn()
 
-		time.Sleep(workerPoolSelf.spawnWorkerDuration)
+		workerPoolSelf.lock.RLock()
+		spawnWorkerDuration := workerPoolSelf.spawnWorkerDuration
+		workerPoolSelf.lock.RUnlock()
+		time.Sleep(spawnWorkerDuration)
 	}
 }
 
 func (workerPoolSelf *DefaultWorkerPool) notifyWorkers() {
-	if workerPoolSelf.workerCount < workerPoolSelf.workerSizeStandBy || workerPoolSelf.jobQueue.Count() > 0 {
+	workerPoolSelf.lock.RLock()
+	workerCount := workerPoolSelf.workerCount
+	standBy := workerPoolSelf.workerSizeStandBy
+	jobQueue := workerPoolSelf.jobQueue
+	workerPoolSelf.lock.RUnlock()
+	if workerCount < standBy || jobQueue.Count() > 0 {
 		workerPoolSelf.spawnWorkerCh.Offer(1)
 	}
 }
@@ -184,7 +196,10 @@ func (workerPoolSelf *DefaultWorkerPool) generateWorkerWithMaximum(maximum int) 
 		// Recover & Recycle
 		defer func() {
 			if panic := recover(); panic != nil {
-				if handler := workerPoolSelf.panicHandler; handler != nil {
+				workerPoolSelf.lock.RLock()
+				handler := workerPoolSelf.panicHandler
+				workerPoolSelf.lock.RUnlock()
+				if handler != nil {
 					handler(panic)
 				}
 			}
@@ -200,14 +215,18 @@ func (workerPoolSelf *DefaultWorkerPool) generateWorkerWithMaximum(maximum int) 
 		// Do Jobs
 	loopLabel:
 		for {
+			workerPoolSelf.lock.Lock()
 			workerPoolSelf.lastAliveTime = time.Now()
+			jobQueue := workerPoolSelf.jobQueue
+			expiry := workerPoolSelf.workerExpiryDuration
+			workerPoolSelf.lock.Unlock()
 
 			if workerPoolSelf.IsClosed() {
 				return
 			}
 
 			select {
-			case job := <-workerPoolSelf.jobQueue.GetChannel():
+			case job := <-jobQueue.GetChannel():
 				if job != nil {
 					workerPoolSelf.lock.Lock()
 					isBusy = true
@@ -221,7 +240,7 @@ func (workerPoolSelf *DefaultWorkerPool) generateWorkerWithMaximum(maximum int) 
 					isBusy = false
 					workerPoolSelf.lock.Unlock()
 				}
-			case <-time.After(workerPoolSelf.workerExpiryDuration):
+			case <-time.After(expiry):
 				workerPoolSelf.lock.RLock()
 				workerCount := workerPoolSelf.workerCount
 				if workerCount > workerPoolSelf.workerSizeStandBy ||
@@ -237,73 +256,95 @@ func (workerPoolSelf *DefaultWorkerPool) generateWorkerWithMaximum(maximum int) 
 
 // SetJobQueue Set the JobQueue(WARNING: if the pool has started to use, doing this is not safe)
 func (workerPoolSelf *DefaultWorkerPool) SetJobQueue(jobQueue *fpgo.BufferedChannelQueue[func()]) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.jobQueue = jobQueue
+	workerPoolSelf.lock.Unlock()
 	return workerPoolSelf
 }
 
 // SetIsJobQueueClosedWhenClose Set is the JobQueue closed when the WorkerPool.Close()
 func (workerPoolSelf *DefaultWorkerPool) SetIsJobQueueClosedWhenClose(isJobQueueClosedWhenClose bool) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.isJobQueueClosedWhenClose = isJobQueueClosedWhenClose
+	workerPoolSelf.lock.Unlock()
 	return workerPoolSelf
 }
 
 // SetPanicHandler Set the panicHandler(handle/log panic inside workers)
 func (workerPoolSelf *DefaultWorkerPool) SetPanicHandler(panicHandler func(interface{})) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.panicHandler = panicHandler
+	workerPoolSelf.lock.Unlock()
 	return workerPoolSelf
 }
 
 // SetWorkerBatchSize Set the workerBatchSize(queued jobs number that every worker could have)
 func (workerPoolSelf *DefaultWorkerPool) SetWorkerBatchSize(workerBatchSize int) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.workerBatchSize = workerBatchSize
+	workerPoolSelf.lock.Unlock()
 	workerPoolSelf.notifyWorkers()
 	return workerPoolSelf
 }
 
 // SetWorkerSizeStandBy Set the workerSizeStandBy
 func (workerPoolSelf *DefaultWorkerPool) SetWorkerSizeStandBy(workerSizeStandBy int) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.workerSizeStandBy = workerSizeStandBy
+	workerPoolSelf.lock.Unlock()
 	workerPoolSelf.notifyWorkers()
 	return workerPoolSelf
 }
 
 // SetWorkerSizeMaximum Set the workerSizeMaximum
 func (workerPoolSelf *DefaultWorkerPool) SetWorkerSizeMaximum(workerSizeMaximum int) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.workerSizeMaximum = workerSizeMaximum
+	workerPoolSelf.lock.Unlock()
 	workerPoolSelf.notifyWorkers()
 	return workerPoolSelf
 }
 
 // SetSpawnWorkerDuration Set the spawnWorkerDuration(Checking repeating by the interval/duration)
 func (workerPoolSelf *DefaultWorkerPool) SetSpawnWorkerDuration(spawnWorkerDuration time.Duration) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.spawnWorkerDuration = spawnWorkerDuration
+	workerPoolSelf.lock.Unlock()
 	return workerPoolSelf
 }
 
 // SetWorkerExpiryDuration The worker would be dead if the worker is idle without jobs over the duration
 func (workerPoolSelf *DefaultWorkerPool) SetWorkerExpiryDuration(workerExpiryDuration time.Duration) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.workerExpiryDuration = workerExpiryDuration
+	workerPoolSelf.lock.Unlock()
 	workerPoolSelf.notifyWorkers()
 	return workerPoolSelf
 }
 
 // SetWorkerJamDuration A new worker would be created if there's no available worker to do jobs over the duration
 func (workerPoolSelf *DefaultWorkerPool) SetWorkerJamDuration(workerJamDuration time.Duration) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.workerJamDuration = workerJamDuration
+	workerPoolSelf.lock.Unlock()
 	workerPoolSelf.notifyWorkers()
 	return workerPoolSelf
 }
 
 // SetScheduleRetryInterval Retry interval for ScheduleWithTimeout
 func (workerPoolSelf *DefaultWorkerPool) SetScheduleRetryInterval(scheduleRetryInterval time.Duration) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.scheduleRetryInterval = scheduleRetryInterval
+	workerPoolSelf.lock.Unlock()
 	workerPoolSelf.notifyWorkers()
 	return workerPoolSelf
 }
 
 // SetDefaultWorkerPoolSettings Set the defaultWorkerPoolSettings
 func (workerPoolSelf *DefaultWorkerPool) SetDefaultWorkerPoolSettings(defaultWorkerPoolSettings DefaultWorkerPoolSettings) *DefaultWorkerPool {
+	workerPoolSelf.lock.Lock()
 	workerPoolSelf.DefaultWorkerPoolSettings = defaultWorkerPoolSettings
+	workerPoolSelf.lock.Unlock()
 	workerPoolSelf.notifyWorkers()
 	return workerPoolSelf
 }
@@ -320,8 +361,12 @@ func (workerPoolSelf *DefaultWorkerPool) Close() {
 	}
 	workerPoolSelf.isClosed.Set(true)
 
-	if workerPoolSelf.isJobQueueClosedWhenClose {
-		workerPoolSelf.jobQueue.Close()
+	workerPoolSelf.lock.RLock()
+	closeJobQueue := workerPoolSelf.isJobQueueClosedWhenClose
+	jobQueue := workerPoolSelf.jobQueue
+	workerPoolSelf.lock.RUnlock()
+	if closeJobQueue {
+		jobQueue.Close()
 	}
 }
 
@@ -332,7 +377,10 @@ func (workerPoolSelf *DefaultWorkerPool) Schedule(fn func()) error {
 	}
 	defer workerPoolSelf.spawnWorkerCh.Offer(1)
 
-	err := workerPoolSelf.jobQueue.Offer(fn)
+	workerPoolSelf.lock.RLock()
+	jobQueue := workerPoolSelf.jobQueue
+	workerPoolSelf.lock.RUnlock()
+	err := jobQueue.Offer(fn)
 	if err == fpgo.ErrQueueIsFull {
 		return ErrWorkerPoolJobQueueIsFull
 	}
@@ -347,7 +395,9 @@ func (workerPoolSelf *DefaultWorkerPool) ScheduleWithTimeout(fn func(), timeout 
 		return err
 	}
 
+	workerPoolSelf.lock.RLock()
 	retryInterval := workerPoolSelf.scheduleRetryInterval
+	workerPoolSelf.lock.RUnlock()
 	if retryInterval > timeout/3 {
 		// retryInterval = timeout * 95 / 100 / 3
 		retryInterval = timeout / 3
