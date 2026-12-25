@@ -1,9 +1,9 @@
 package worker
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
-	// "sync"
 
 	"github.com/stretchr/testify/assert"
 
@@ -109,14 +109,14 @@ func TestWorkerJamDuration(t *testing.T) {
 
 	// Test Spawn
 	assert.Equal(t, 0, workerCountOf(defaultWorkerPool))
-	anyOneDone := false
+	var anyOneDone atomic.Bool
 	for i := 0; i < 3; i++ {
 		v := i
 		err = workerPool.Schedule(func() {
 			// Nothing to do
 			time.Sleep(20 * time.Millisecond)
 			t.Log(v)
-			anyOneDone = true
+			anyOneDone.Store(true)
 		})
 		assert.NoError(t, err)
 	}
@@ -143,7 +143,7 @@ func TestWorkerJamDuration(t *testing.T) {
 	workerPool.Schedule(func() {
 		time.Sleep(20 * time.Millisecond)
 		t.Log(3)
-		anyOneDone = true
+		anyOneDone.Store(true)
 	})
 	time.Sleep(3 * time.Millisecond)
 	// Though there're blocking jobs, but no newest job goes into the queue
@@ -153,7 +153,7 @@ func TestWorkerJamDuration(t *testing.T) {
 	workerPool.Schedule(func() {})
 	workerPool.Schedule(func() {})
 	workerPool.Schedule(func() {})
-	assert.Equal(t, false, anyOneDone)
+	assert.Equal(t, false, anyOneDone.Load())
 	time.Sleep(1 * time.Millisecond)
 	// A new expected goroutine is generated
 	assert.Equal(t, 5, workerCountOf(defaultWorkerPool))
