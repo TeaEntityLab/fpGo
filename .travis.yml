@@ -2,35 +2,26 @@
 language: go
 
 go:
+  - "1.14.15"
   - "1.x"
-  - "1.13"
-  - "1.16.x"
-  - tip
-  - master
 
-before_install:
-  - go get -t -v ./...
+env:
+  - GO111MODULE=on
 
-install:
-  - go get -v github.com/stretchr/testify
+install: skip
 
 script:
-  # - go test -race -coverprofile=coverage.txt -covermode=atomic
-  - go test -coverprofile=coverage.txt -covermode=atomic
+  - go vet -mod=mod ./...
+  - go test -mod=mod -race -count=1 -coverprofile=coverage.txt -covermode=atomic ./...
+  - sh testdata/release/check.sh local
 
 after_success:
   - bash <(curl -s https://codecov.io/bash)
 
 matrix:
-  fast_finish: true
   include:
-    # Master channel.
-    # All *nix releases are done on the Master channel to take advantage
-    # of the regex library's multiple pattern SIMD search.
-    - os: linux
-      go: master
     - os: osx
-      go: master
+      go: "1.x"
 
 notifications:
   email:
