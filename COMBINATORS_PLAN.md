@@ -80,3 +80,21 @@
 - 兩分支使用固定亂數種子與邊界案例：`go test -mod=mod -race -run '^Test(FunctionalLaws|MaybeLaws)$' .`。
 - 泛型分支可再執行 `go test -mod=mod -run '^$' -fuzz '^FuzzFunctionalLaws$' -fuzztime=3s -parallel=2 .`。這個目標沿用四組位元組序列性質，每筆輸入上限為 4,096 個位元組。`Maybe` 另以整數與空指標驗證，不依賴原生模糊測試。
 - `go test -mod=mod -run '^$' -bench '^BenchmarkFunctionalLaws$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`。用 0 到 255 的位元組比較兩次與一次映射、兩次與一次篩選、分別篩選與單次分流、先轉換再累計與直接累計。最後一組分開量測第八筆失敗和全部成功。這些比較只適用於相同輸入與回呼，不能推論所有型別或工作負載都會加速。
+
+<a id="phase-5"></a>
+## 第五階段：發行前回歸與版本相容性
+
+分別使用 Go 1.18.10 與目前穩定版，在專案根目錄執行：
+
+```sh
+go version
+go vet -mod=mod ./...
+go test -mod=mod -count=1 ./...
+go test -mod=mod -race -count=1 -covermode=atomic -coverprofile=coverage.txt ./...
+GOFLAGS=-mod=mod go tool cover -func=coverage.txt
+sh testdata/release/check.sh local
+```
+
+確認根套件、`network`、`worker` 均通過，並逐一檢視 `combinators.go` 和 `sequence.go` 的未覆蓋路徑。外部使用測試會在暫存模組串接 `TryMap` 與 `Scan`，核對每一步的累計值，再編譯兩個子套件。`local` 以 `replace` 指向工作目錄；發布後改用 `sh testdata/release/check.sh v2.7.0` 驗證指定版本，不用本機原始碼替代。
+
+以目前穩定版在低負載時依序量測兩分支：`go test -mod=mod -run '^$' -bench '^Benchmark(Combinators|Composition|Sequence|FunctionalLaws)$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`。比較中位數與配置量，不以單次耗時作為發行門檻。

@@ -27,8 +27,9 @@ go vet -mod=mod ./...
 go test -mod=mod -run 'TestMaybeJust|TestLinkedListQueueOfferPoll' .   # smoke: ~1s
 ```
 
-A healthy tree: `go vet` clean, smoke tests PASS, full suite PASS in ~5s
-(1013 test functions across root + `network/` + `worker/`).
+A healthy tree: `go vet` clean, smoke tests PASS, full suite PASS across
+the root package, `network/` and `worker/`. For minimum Go and external
+module checks, see [phase 5](COMBINATORS_PLAN.md#phase-5).
 
 ## Drive
 
@@ -39,7 +40,7 @@ A healthy tree: `go vet` clean, smoke tests PASS, full suite PASS in ~5s
   ```
   module driver
   go 1.18
-  require github.com/TeaEntityLab/fpGo/v2 v0.0.0
+  require github.com/TeaEntityLab/fpGo/v2 v2.0.0
   replace github.com/TeaEntityLab/fpGo/v2 => <repo root>
   ```
 
