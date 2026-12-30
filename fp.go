@@ -201,7 +201,7 @@ func Dedupe(list ...interface{}) []interface{} {
 // Difference returns a set that is the first set without elements of the remaining sets
 // repeated value within list parameter will be ignored
 func Difference(arrList ...[]interface{}) []interface{} {
-	if arrList == nil {
+	if len(arrList) == 0 {
 		return make([]interface{}, 0)
 	}
 
@@ -465,7 +465,7 @@ func Exists(input interface{}, list ...interface{}) bool {
 // repeated value within list parameter will be ignored
 func Intersection(inputList ...[]interface{}) []interface{} {
 	inputLen := len(inputList)
-	if inputList == nil {
+	if inputLen == 0 {
 		return make([]interface{}, 0)
 	}
 
