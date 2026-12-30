@@ -62,3 +62,21 @@
 - 兩分支：`go test -mod=mod -race -run 'TestSequence|TestCombinator' .`。檢查錯誤身分、短路次數、切點和共用陣列行為，並驗證 `TryReduce` 成功時等同 `Reduce`、`Span(p)` 等同 `Break(!p)`、恆等映射與反轉兩次的結果不變。
 - 僅泛型分支：`go test -mod=mod -run '^$' -fuzz '^FuzzSequence$' -fuzztime=3s -parallel=2 .`。以任意位元組測試分隔位置、插入與還原，以及 `FindMap` 與 `FilterMap` 的一致性。
 - 兩分支：`go test -mod=mod -run '^$' -bench '^BenchmarkSequence$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`。以 256 筆輸入比較提前停止與完整走訪；`Unfold` 的手寫對照組預先配置整個上限的容量，以呈現短序列與長序列的取捨。
+
+## 第四階段：函式定律、性質測試與模糊測試
+
+把常見的等價改寫當成測試案例，不自動改寫使用者的程式。下列性質都有前提：例如 `Filter` 會重新編排索引，依賴索引的判斷式不一定能合併；有副作用的回呼也可能因走訪順序改變而產生不同結果。
+
+| 範圍 | 驗證方式 |
+| --- | --- |
+| `Map`、`Pipe`、`Compose` | 以先加再乘的結果為準，對照單次映射與兩種串接順序 |
+| `Filter`、`Reject`、`Partition` | 純粹依值篩選時，重複篩選不改變結果；連續兩次篩選等同取交集。分流兩側須逐項符合原順序，包含重複值 |
+| `Distinct` | 對位元組序列保留第一次出現的順序，重複去重結果不變；不把此測試推廣到 `NaN` |
+| `Maybe` | 恆等映射保留有值或缺值狀態；比較 `FlatMap` 的兩種結合順序，檢查缺值、途中轉為缺值以及備援函式的呼叫次數 |
+| `TryMap`、`TryReduce` | 用第一個指定值的位置核對停止次數、錯誤身分與失敗回傳值；無錯誤時逐項核對轉換結果及總和 |
+
+### 驗收與量測
+
+- 兩分支使用固定亂數種子與邊界案例：`go test -mod=mod -race -run '^Test(FunctionalLaws|MaybeLaws)$' .`。
+- 泛型分支可再執行 `go test -mod=mod -run '^$' -fuzz '^FuzzFunctionalLaws$' -fuzztime=3s -parallel=2 .`。這個目標沿用四組位元組序列性質，每筆輸入上限為 4,096 個位元組。`Maybe` 另以整數與空指標驗證，不依賴原生模糊測試。
+- `go test -mod=mod -run '^$' -bench '^BenchmarkFunctionalLaws$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`。用 0 到 255 的位元組比較兩次與一次映射、兩次與一次篩選、分別篩選與單次分流、先轉換再累計與直接累計。最後一組分開量測第八筆失敗和全部成功。這些比較只適用於相同輸入與回呼，不能推論所有型別或工作負載都會加速。
