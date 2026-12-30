@@ -653,13 +653,8 @@ func (maybeSelf someDef[T]) ToInt32() (int32, error) {
 			return int32(val), err
 		}
 		return 0, ErrConversionSizeOverflow
-	case float32:
-		val, err := maybeSelf.ToFloat32()
-		if val >= math.MinInt32 && val <= math.MaxInt32 {
-			return int32(math.Round(float64(val))), err
-		}
-		return 0, ErrConversionSizeOverflow
-	case float64:
+	case float32, float64:
+		// Compare in float64: float32(math.MaxInt32) rounds up to 1<<31.
 		val, err := maybeSelf.ToFloat64()
 		if val >= math.MinInt32 && val <= math.MaxInt32 {
 			return int32(math.Round(val)), err

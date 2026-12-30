@@ -2945,6 +2945,19 @@ func TestSomeDefToInt32WithInt64Underflow(t *testing.T) {
 	assert.Equal(t, ErrConversionSizeOverflow, err)
 }
 
+func TestToInt32FloatBounds(t *testing.T) {
+	for _, input := range []interface{}{float32(1 << 31), float64(math.MinInt32 - 1), math.Inf(1), math.NaN()} {
+		got, err := Maybe.Just(input).ToInt32()
+		assert.ErrorIs(t, err, ErrConversionSizeOverflow, "input %v", input)
+		assert.Zero(t, got)
+	}
+	for _, input := range []float64{math.MinInt32, math.MaxInt32} {
+		got, err := Maybe.Just(input).ToInt32()
+		assert.NoError(t, err)
+		assert.Equal(t, int32(input), got)
+	}
+}
+
 func TestSomeDefToInt32WithFloat32Overflow(t *testing.T) {
 	m := JustGenerics(float32(math.MaxInt32 * 2))
 	_, err := m.ToInt32()

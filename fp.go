@@ -1094,6 +1094,12 @@ func PMap[T any, R any](f TransformerFunctor[T, R], option *PMapOption, list ...
 	return pMapPreserveOrder(f, list, worker)
 }
 
+// Go 1.18 does not support local type declarations in generic functions.
+type pMapResult[R any] struct {
+	index int
+	val   R
+}
+
 func pMapPreserveOrder[T any, R any](f TransformerFunctor[T, R], list []T, worker int) []R {
 	chJobs := make(chan int, len(list))
 	go func() {
@@ -1103,11 +1109,7 @@ func pMapPreserveOrder[T any, R any](f TransformerFunctor[T, R], list []T, worke
 		close(chJobs)
 	}()
 
-	type resultItem struct {
-		index int
-		val   R
-	}
-	chResult := make(chan resultItem, worker)
+	chResult := make(chan pMapResult[R], worker)
 
 	var wg sync.WaitGroup
 
@@ -1118,7 +1120,7 @@ func pMapPreserveOrder[T any, R any](f TransformerFunctor[T, R], list []T, worke
 			defer wg.Done()
 
 			for j := range chJobs {
-				chResult <- resultItem{index: j, val: f(list[j])}
+				chResult <- pMapResult[R]{index: j, val: f(list[j])}
 			}
 		}()
 	}
