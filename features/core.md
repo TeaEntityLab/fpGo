@@ -1,6 +1,6 @@
 # Feature: core
 
-`source_commit: 9c2bcfd` · `last_verified_at: 2026-12-30` · `verification_status: passed`
+`source_commit: 608f9c4` · `last_verified_at: 2026-12-30` · `verification_status: passed`
 
 User goal: Optional/Maybe semantics, Rx-like MonadIO, Publisher pub/sub,
 fp function helpers, pattern matching.
@@ -99,3 +99,5 @@ go test -mod=mod -v -run 'TestCompose|TestPipe|TestFPFunctions|TestTrampoline|Te
   see [phase 6](../COMBINATORS_PLAN.md#第六階段函式定律與分支差異測試).
 - For size, selectivity, stop position and element type, run the
   [phase 7 matrix](../COMBINATORS_PLAN.md#phase-7) separately on each branch.
+- For clustered matches and unequal partition widths, see
+  [phase 8](../COMBINATORS_PLAN.md#phase-8).
