@@ -43,50 +43,28 @@ func TestChannelQueue(t *testing.T) {
 	assert.Equal(t, nil, result)
 	assert.Equal(t, ErrQueueIsEmpty, err)
 
-	result = 0
-	timeout = 1 * time.Millisecond
-	var wg sync.WaitGroup
-	wg.Add(2)
+	timeout = time.Millisecond
+	sent := make(chan struct{})
 	go func() {
-		defer wg.Done()
-		r, e := channelQueue.TakeWithTimeout(timeout)
-		assert.Equal(t, nil, e)
-		assert.Equal(t, 1, r)
-		r, e = channelQueue.TakeWithTimeout(timeout)
-		assert.Equal(t, nil, e)
-		assert.Equal(t, 2, r)
-		r, e = channelQueue.TakeWithTimeout(timeout)
-		assert.Equal(t, nil, e)
-		assert.Equal(t, 3, r)
-		r, e = channelQueue.TakeWithTimeout(timeout)
-		assert.NotEqual(t, 4, r)
-		assert.NotEqual(t, nil, e)
-		assert.Equal(t, nil, r)
-		assert.Equal(t, ErrQueueTakeTimeout, e)
+		defer close(sent)
+		for i := 1; i <= 3; i++ {
+			assert.NoError(t, channelQueue.PutWithTimeout(i, time.Second))
+		}
 	}()
-	go func() {
-		defer wg.Done()
-		e := channelQueue.PutWithTimeout(1, timeout)
-		assert.Equal(t, nil, e)
-		e = channelQueue.PutWithTimeout(2, timeout)
-		assert.Equal(t, nil, e)
-		e = channelQueue.PutWithTimeout(3, timeout)
-		assert.Equal(t, nil, e)
-
-		time.Sleep(3 * timeout / 2)
-
-		e = channelQueue.PutWithTimeout(4, timeout)
-		assert.Equal(t, nil, e)
-		e = channelQueue.PutWithTimeout(5, timeout)
-		assert.Equal(t, nil, e)
-		e = channelQueue.PutWithTimeout(6, timeout)
-		assert.Equal(t, nil, e)
-		e = channelQueue.PutWithTimeout(7, timeout)
-		assert.NotEqual(t, nil, e)
-		assert.Equal(t, ErrQueuePutTimeout, e)
-	}()
-
-	wg.Wait()
+	for i := 1; i <= 3; i++ {
+		got, err := channelQueue.TakeWithTimeout(time.Second)
+		assert.NoError(t, err)
+		assert.Equal(t, i, got)
+	}
+	<-sent
+	// No sender can race the empty timeout, nor a receiver the full one.
+	result, err = channelQueue.TakeWithTimeout(timeout)
+	assert.Nil(t, result)
+	assert.Equal(t, ErrQueueTakeTimeout, err)
+	for i := 4; i <= 6; i++ {
+		assert.NoError(t, channelQueue.PutWithTimeout(i, time.Second))
+	}
+	assert.Equal(t, ErrQueuePutTimeout, channelQueue.PutWithTimeout(7, timeout))
 }
 
 func TestLinkedListQueue(t *testing.T) {

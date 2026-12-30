@@ -233,8 +233,12 @@ func (workerPoolSelf *DefaultWorkerPool) generateWorkerWithMaximum(maximum int) 
 	isBusy := false
 
 	go func() {
+		retired := false
 		// Recover & Recycle
 		defer func() {
+			if retired {
+				return
+			}
 			if panic := recover(); panic != nil {
 				workerPoolSelf.lock.RLock()
 				handler := workerPoolSelf.panicHandler
@@ -258,7 +262,6 @@ func (workerPoolSelf *DefaultWorkerPool) generateWorkerWithMaximum(maximum int) 
 		defer expiry.Stop()
 
 		// Do Jobs
-	loopLabel:
 		for {
 			workerPoolSelf.lock.Lock()
 			workerPoolSelf.lastAliveTime = time.Now()
@@ -303,14 +306,17 @@ func (workerPoolSelf *DefaultWorkerPool) generateWorkerWithMaximum(maximum int) 
 					workerPoolSelf.lock.Unlock()
 				}
 			case <-expiry.C:
-				workerPoolSelf.lock.RLock()
-				workerCount := workerPoolSelf.workerCount
-				workerSizeStandBy := workerPoolSelf.workerSizeStandBy
-				workerSizeMaximum := workerPoolSelf.workerSizeMaximum
-				workerPoolSelf.lock.RUnlock()
-				if workerCount > workerSizeStandBy ||
-					workerCount > workerSizeMaximum {
-					break loopLabel
+				// Decide and retire under the same lock so simultaneous
+				// expirations cannot take the pool below standby.
+				workerPoolSelf.lock.Lock()
+				if workerPoolSelf.workerCount > workerPoolSelf.workerSizeStandBy ||
+					workerPoolSelf.workerCount > workerPoolSelf.workerSizeMaximum {
+					workerPoolSelf.workerCount--
+					retired = true
+				}
+				workerPoolSelf.lock.Unlock()
+				if retired {
+					return
 				}
 			}
 		}

@@ -52,16 +52,15 @@ func TestWorkerPool(t *testing.T) {
 	defaultWorkerPool.SetWorkerSizeStandBy(1)
 	// Release workers and wait for expiry
 	close(blockCh)
-	time.Sleep(200 * time.Millisecond)
-	// Scaled down to at most standBy (1). Under scheduling stress, idle workers
-	// hitting expiry near-simultaneously can all exit (count read under RLock,
-	// decrement in defer), so assert the floor invariant, not an exact count.
-	assert.LessOrEqual(t, defaultWorkerPool.getWorkerCount(), 1)
+	assert.Eventually(t, func() bool {
+		return defaultWorkerPool.getWorkerCount() == 1
+	}, time.Second, time.Millisecond)
 
 	// Test ScaleDown to 0
 	defaultWorkerPool.SetWorkerSizeStandBy(0)
-	time.Sleep(200 * time.Millisecond)
-	assert.Equal(t, 0, defaultWorkerPool.getWorkerCount())
+	assert.Eventually(t, func() bool {
+		return defaultWorkerPool.getWorkerCount() == 0
+	}, time.Second, time.Millisecond)
 }
 
 func TestScheduleWithTimeout(t *testing.T) {
@@ -117,14 +116,13 @@ func TestWorkerJamDuration(t *testing.T) {
 		panicHandler:              defaultPanicHandler,
 	}
 	defaultWorkerPool := NewDefaultWorkerPool(fpgo.NewBufferedChannelQueue(3, 10000, 100), settings)
-	// Set standBy=3 after construction so spawnLoop maintains 3 workers
-	defaultWorkerPool.SetWorkerSizeStandBy(3)
 	workerPool = defaultWorkerPool
 	defer defaultWorkerPool.Close()
 
-	// PreAlloc 3 workers deterministically
+	// Setting standby wakes the spawn loop, so preallocate first.
 	assert.Equal(t, 0, defaultWorkerPool.getWorkerCount())
 	defaultWorkerPool.PreAllocWorkerSize(3)
+	defaultWorkerPool.SetWorkerSizeStandBy(3)
 	assert.Equal(t, 3, defaultWorkerPool.getWorkerCount())
 
 	// Keep all 3 workers busy with blocking jobs
