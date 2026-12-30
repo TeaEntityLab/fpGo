@@ -43,6 +43,22 @@
 - `go test -mod=mod -run '^$' -bench '^BenchmarkComposition$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`
 - 分別量測有值與缺值的 `Maybe`、手寫迴圈與組合函式，以及平均分流和全在左側的 `PartitionMap`。泛型版的兩側可用不同型別，分布不均時可能需要擴充 slice；非泛型版共用一個底層陣列，限制左側容量，避免附加元素時覆寫右側。
 
-## 後續候選
+## 第三階段：序列控制
 
-有實際用途再加入 `Unfold`、`Span`、`Break`、`TryReduce`、`Intersperse`。先界定無限產生、slice 共用與失敗回傳的行為。每批都附帶性質測試與基準。泛型分支可再加入原生 fuzzing；不為此改動非泛型分支的工具鏈。
+| 操作 | 適用情境 | 回傳與停止條件 |
+| --- | --- | --- |
+| `TryReduce(fn, initial, input...)` | 邊解析邊累計，不建立中間 slice | `fn(state, item)` 回傳下一個狀態與錯誤。空輸入回傳初始值與 nil。首次失敗立即回傳狀態型別的零值（非泛型版為 nil）與原錯誤，不復原已發生的副作用 |
+| `Span(match, input...)` | 取出開頭連續符合條件的資料 | 在第一個不符合的元素之前切開 |
+| `Break(match, input...)` | 找出欄位分隔符號 | 在第一個符合的元素之前切開，分隔符號留在右側 |
+| `Unfold(fn, initial, limit)` | 從初始狀態產生有限序列 | `fn(state)` 回傳 `(下一個狀態, 輸出值, 是否產生)`。遇到 false 不收錄該筆；達到上限不再呼叫。上限小於或等於零時不執行回呼 |
+| `Intersperse(sep, input...)` | 在資料項目之間插入分隔值 | 不加頭尾分隔值；即使只有一筆也不共用輸入陣列 |
+
+`Span` 和 `Break` 只檢查到切點，找不到切點時整段留在左側。兩側共用輸入的底層陣列，修改元素會影響原資料，但兩側容量都限制在各自的長度，`append` 不會覆寫相鄰資料。nil 輸入會得到兩個 nil。若只想保留很短的一段，又不想留住整個底層陣列，可用 `DuplicateSlice` 複製。
+
+`Unfold` 會先產生完整結果再回傳。上限只限制回呼次數，不保證回呼本身會結束。`Unfold` 和 `Intersperse` 的空結果都是非 nil 空 slice。
+
+### 驗收與量測
+
+- 兩分支：`go test -mod=mod -race -run 'TestSequence|TestCombinator' .`。檢查錯誤身分、短路次數、切點和共用陣列行為，並驗證 `TryReduce` 成功時等同 `Reduce`、`Span(p)` 等同 `Break(!p)`、恆等映射與反轉兩次的結果不變。
+- 僅泛型分支：`go test -mod=mod -run '^$' -fuzz '^FuzzSequence$' -fuzztime=3s -parallel=2 .`。以任意位元組測試分隔位置、插入與還原，以及 `FindMap` 與 `FilterMap` 的一致性。
+- 兩分支：`go test -mod=mod -run '^$' -bench '^BenchmarkSequence$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`。以 256 筆輸入比較提前停止與完整走訪；`Unfold` 的手寫對照組預先配置整個上限的容量，以呈現短序列與長序列的取捨。

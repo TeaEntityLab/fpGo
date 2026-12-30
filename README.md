@@ -46,7 +46,7 @@ Thus I implemented fpGo. I hope you would like it :)
 
 * Pattern matching
 
-* Fp functions, including [mapping, folding, zipping and partitioning](COMBINATORS_PLAN.md)
+* Fp functions, including [mapping, folding, zipping, partitioning and sequence control](COMBINATORS_PLAN.md)
 
 
 
@@ -68,6 +68,28 @@ Thus I implemented fpGo. I hope you would like it :)
   * Credit: https://github.com/achannarasappa/pneumatic
 
 # Usage
+
+## Sequence control
+
+```go
+sum, err := fpgo.TryReduce(func(acc, s interface{}) (interface{}, error) {
+    n, err := strconv.Atoi(s.(string))
+    return acc.(int) + n, err
+}, 0, "2", "3") // 5, nil; an error discards the partial sum
+
+items := []interface{}{1, 2, 0, 4}
+prefix, rest := fpgo.Span(func(n interface{}) bool { return n.(int) > 0 }, items...) // [1 2], [0 4]
+head, tail := fpgo.Break(func(n interface{}) bool { return n == 0 }, items...) // [1 2], [0 4]
+
+squares := fpgo.Unfold(func(v interface{}) (interface{}, interface{}, bool) {
+    n := v.(int)
+    return n + 1, n * n, n <= 3
+}, 1, 10) // [1 4 9]; at most 10 steps
+spaced := fpgo.Intersperse(0, squares...) // [1 0 4 0 9]
+```
+
+`Span` and `Break` return views of the input. Element writes are shared;
+appending to either view will not overwrite the other.
 
 ## Lazy fallback and cross-type chaining
 
