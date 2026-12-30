@@ -269,7 +269,7 @@ func Dedupe[T comparable](list ...T) []T {
 // Difference returns a set that is the first set without elements of the remaining sets
 // repeated value within list parameter will be ignored
 func Difference[T comparable](arrList ...[]T) []T {
-	if arrList == nil {
+	if len(arrList) == 0 {
 		return make([]T, 0)
 	}
 
@@ -577,7 +577,7 @@ func ExistsForInterface(input interface{}, list ...interface{}) bool {
 // repeated value within list parameter will be ignored
 func Intersection[T comparable](inputList ...[]T) []T {
 	inputLen := len(inputList)
-	if inputList == nil {
+	if inputLen == 0 {
 		return make([]T, 0)
 	}
 
@@ -721,7 +721,7 @@ func indexedSetOperation[T comparable](lists [][]T, intersection bool) []T {
 // repeated value within list parameter will be ignored
 func IntersectionForInterface(inputList ...[]interface{}) []interface{} {
 	inputLen := len(inputList)
-	if inputList == nil {
+	if inputLen == 0 {
 		return make([]interface{}, 0)
 	}
 
