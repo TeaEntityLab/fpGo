@@ -46,7 +46,7 @@ Thus I implemented fpGo. I hope you would like it :)
 
 * Pattern matching
 
-* Fp functions
+* Fp functions, including [FilterMap, FindMap, TryMap, ReduceWhile and Scan](COMBINATORS_PLAN.md)
 
 
 
@@ -68,6 +68,29 @@ Thus I implemented fpGo. I hope you would like it :)
   * Credit: https://github.com/achannarasappa/pneumatic
 
 # Usage
+
+## Mapping and folding from left to right
+
+```go
+parse := func(s interface{}) (interface{}, bool) {
+    n, err := strconv.Atoi(s.(string))
+    return n, err == nil
+}
+items := []interface{}{"bad", "0", "7"}
+numbers := fpgo.FilterMap(parse, items...)    // [0 7]
+first, found := fpgo.FindMap(parse, items...) // 0, true
+all, err := fpgo.TryMap(func(s interface{}) (interface{}, error) {
+    return strconv.Atoi(s.(string))
+}, items...) // nil, error on "bad"
+
+totals := fpgo.Scan(func(sum, n interface{}) interface{} {
+    return sum.(int) + n.(int)
+}, 0, 1, 2, 4) // [0 1 3 7]
+total := fpgo.ReduceWhile(func(sum, n interface{}) (interface{}, bool) {
+    next := sum.(int) + n.(int)
+    return next, next < 3
+}, 0, 1, 2, 4) // 3; the stopping step counts
+```
 
 ## Optional (IsPresent/IsNil, Or, Let)
 
