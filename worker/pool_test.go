@@ -13,54 +13,41 @@ import (
 )
 
 func TestWorkerPool(t *testing.T) {
-	var workerPool WorkerPool
-	var err error
-	defaultWorkerPool := NewDefaultWorkerPool(fpgo.NewBufferedChannelQueue[func()](3, 10000, 100), nil).
-		SetSpawnWorkerDuration(1 * time.Millisecond / 10).
-		SetWorkerExpiryDuration(2 * time.Millisecond).
-		SetWorkerSizeMaximum(5).
-		SetWorkerSizeStandBy(1).
-		SetWorkerBatchSize(3)
-	// defaultWorkerPool.PreAllocWorkerSize(5)
-	workerPool = defaultWorkerPool
+	settings := NewDefaultWorkerPoolSettings()
+	settings.spawnWorkerDuration = time.Millisecond
+	settings.workerExpiryDuration = 20 * time.Millisecond
+	settings.workerSizeMaximum = 5
+	settings.workerSizeStandBy = 1
+	settings.workerBatchSize = 3
+	pool := NewDefaultWorkerPool(fpgo.NewBufferedChannelQueue[func()](8, 10000, 100), settings)
+	defer pool.Close()
+	assert.Equal(t, 0, pool.getWorkerCount())
 
-	// Test Spawn
-	assert.Equal(t, 0, defaultWorkerPool.getWorkerCount())
+	// Keep the first batch busy until both scaling and preallocation are observed.
+	release := make(chan struct{})
+	finished := make(chan struct{}, 12)
 	for i := 0; i < 8; i++ {
-		v := i
-		err = workerPool.Schedule(func() {
-			// Nothing to do
-			time.Sleep(3 * time.Millisecond / 2)
-			t.Log(v)
-		})
-		assert.NoError(t, err)
+		assert.NoError(t, pool.Schedule(func() {
+			<-release
+			finished <- struct{}{}
+		}))
 	}
+	assert.Eventually(t, func() bool { return pool.getWorkerCount() >= 2 }, time.Second, time.Millisecond)
+	pool.PreAllocWorkerSize(5)
+	assert.Equal(t, 5, pool.getWorkerCount())
+	close(release)
 	assert.Eventually(t, func() bool {
-		return defaultWorkerPool.getWorkerCount() >= 2
-	}, 50*time.Millisecond, time.Millisecond)
-	defaultWorkerPool.PreAllocWorkerSize(5)
-	assert.Equal(t, 5, defaultWorkerPool.getWorkerCount())
+		return len(finished) == 8 && pool.getWorkerCount() == 1
+	}, time.Second, time.Millisecond)
 
-	// Test ScaleDown
-	assert.Eventually(t, func() bool {
-		return defaultWorkerPool.getWorkerCount() == 1
-	}, 100*time.Millisecond, time.Millisecond)
 	for i := 0; i < 4; i++ {
-		v := i
-		err = workerPool.Schedule(func() {
-			// Overtime
-			time.Sleep(3 * time.Millisecond)
-			t.Log(v)
-		})
-		assert.NoError(t, err)
+		assert.NoError(t, pool.Schedule(func() { finished <- struct{}{} }))
 	}
 	assert.Eventually(t, func() bool {
-		return defaultWorkerPool.getWorkerCount() >= 1
-	}, 50*time.Millisecond, time.Millisecond)
-	defaultWorkerPool.SetWorkerSizeStandBy(0)
-	assert.Eventually(t, func() bool {
-		return defaultWorkerPool.getWorkerCount() == 0
-	}, 100*time.Millisecond, time.Millisecond)
+		return len(finished) == 12 && pool.getWorkerCount() >= 1
+	}, time.Second, time.Millisecond)
+	pool.SetWorkerSizeStandBy(0)
+	assert.Eventually(t, func() bool { return pool.getWorkerCount() == 0 }, time.Second, time.Millisecond)
 }
 
 func TestScheduleWithTimeout(t *testing.T) {

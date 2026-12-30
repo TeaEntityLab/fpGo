@@ -43,49 +43,28 @@ func TestChannelQueue(t *testing.T) {
 	assert.Equal(t, 0, result)
 	assert.Equal(t, ErrQueueIsEmpty, err)
 
-	timeout = 1 * time.Millisecond
-	done := make(chan struct{}, 2)
+	timeout = time.Millisecond
+	sent := make(chan struct{})
 	go func() {
-		defer func() { done <- struct{}{} }()
-		result, err := channelQueue.TakeWithTimeout(timeout)
-		assert.Equal(t, nil, err)
-		assert.Equal(t, 1, result)
-		result, err = channelQueue.TakeWithTimeout(timeout)
-		assert.Equal(t, nil, err)
-		assert.Equal(t, 2, result)
-		result, err = channelQueue.TakeWithTimeout(timeout)
-		assert.Equal(t, nil, err)
-		assert.Equal(t, 3, result)
-		result, err = channelQueue.TakeWithTimeout(timeout)
-		assert.NotEqual(t, 4, result)
-		assert.NotEqual(t, nil, err)
-		assert.Equal(t, 0, result)
-		assert.Equal(t, ErrQueueTakeTimeout, err)
+		defer close(sent)
+		for i := 1; i <= 3; i++ {
+			assert.NoError(t, channelQueue.PutWithTimeout(i, time.Second))
+		}
 	}()
-	go func() {
-		defer func() { done <- struct{}{} }()
-		err := channelQueue.PutWithTimeout(1, timeout)
-		assert.Equal(t, nil, err)
-		err = channelQueue.PutWithTimeout(2, timeout)
-		assert.Equal(t, nil, err)
-		err = channelQueue.PutWithTimeout(3, timeout)
-		assert.Equal(t, nil, err)
-
-		time.Sleep(3 * timeout / 2)
-
-		err = channelQueue.PutWithTimeout(4, timeout)
-		assert.Equal(t, nil, err)
-		err = channelQueue.PutWithTimeout(5, timeout)
-		assert.Equal(t, nil, err)
-		err = channelQueue.PutWithTimeout(6, timeout)
-		assert.Equal(t, nil, err)
-		err = channelQueue.PutWithTimeout(7, timeout)
-		assert.NotEqual(t, nil, err)
-		assert.Equal(t, ErrQueuePutTimeout, err)
-	}()
-
-	<-done
-	<-done
+	for i := 1; i <= 3; i++ {
+		got, err := channelQueue.TakeWithTimeout(time.Second)
+		assert.NoError(t, err)
+		assert.Equal(t, i, got)
+	}
+	<-sent
+	// No sender can race the empty timeout, nor a receiver the full one.
+	result, err = channelQueue.TakeWithTimeout(timeout)
+	assert.Zero(t, result)
+	assert.Equal(t, ErrQueueTakeTimeout, err)
+	for i := 4; i <= 6; i++ {
+		assert.NoError(t, channelQueue.PutWithTimeout(i, time.Second))
+	}
+	assert.Equal(t, ErrQueuePutTimeout, channelQueue.PutWithTimeout(7, timeout))
 }
 
 func TestLinkedListQueue(t *testing.T) {
