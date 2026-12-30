@@ -1,6 +1,6 @@
 # Feature: core
 
-`source_commit: 8e4eadd` · `last_verified_at: 2026-12-30` · `verification_status: passed`
+`source_commit: 9c2bcfd` · `last_verified_at: 2026-12-30` · `verification_status: passed`
 
 User goal: Optional/Maybe semantics, Rx-like MonadIO, Publisher pub/sub,
 fp function helpers, pattern matching.
@@ -22,6 +22,7 @@ fp function helpers, pattern matching.
 | Sequence control | `sequence.go` | `sequence_test.go`, `sequence_fuzz_test.go`, `sequence_bench_test.go` |
 | Functional laws | `fp.go`, `maybe.go`, `combinators.go`, `sequence.go` | `fp_laws_test.go`, `fp_laws_fuzz_test.go`, `fp_laws_bench_test.go` |
 | Differential checks | `fp.go`, `combinators.go`, `sequence.go` | `combinator_laws_test.go`, `combinator_laws_fuzz_test.go`, `set_laws_test.go`, `set_laws_bench_test.go`, `testdata/parity/` |
+| Combinator workload matrix | `combinators.go`, `sequence.go` | `workload_bench_test.go` |
 
 ## Drive
 
@@ -96,3 +97,5 @@ go test -mod=mod -v -run 'TestCompose|TestPipe|TestFPFunctions|TestTrampoline|Te
 - For equivalent pipelines: `go test -mod=mod -run '^$' -bench '^BenchmarkFunctionalLaws$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`.
 - For direct v1/v2 comparison, the six additional fuzz targets and set benchmarks,
   see [phase 6](../COMBINATORS_PLAN.md#第六階段函式定律與分支差異測試).
+- For size, selectivity, stop position and element type, run the
+  [phase 7 matrix](../COMBINATORS_PLAN.md#phase-7) separately on each branch.

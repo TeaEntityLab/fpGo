@@ -123,3 +123,27 @@ for target in MaybeLaws MapAccum PartitionMap ZipWith Unfold SetOperations; do
     go test -mod=mod -run '^$' -fuzz "^Fuzz${target}$" -fuzztime=3s -parallel=2 . || exit 1
 done
 ```
+
+<a id="phase-7"></a>
+## 第七階段：找出配置成本與短路時機
+
+兩分支依序執行相同的工作負載。輸入建立與非泛型分支的輸入裝箱不計時，回呼內的轉換與結果裝箱則計入。每組只改變一個條件，不把不同工作量的耗時當作加速比。
+
+```sh
+go test -mod=mod -run '^$' -bench '^BenchmarkWorkload$' -benchmem -benchtime=20ms -cpu=1 -count=5 .
+```
+
+| 子基準 | 固定條件與變因 | 判讀方式 |
+| --- | --- | --- |
+| `Size` | 0、1、8、64、256、4,096、65,536 個整數 | `FilterMap` 全捨棄或全保留；`TryMap` 首筆失敗或全部成功。空輸入沒有首筆失敗案例 |
+| `Keep` | 10,000 筆，精確保留 0%、1%、50%、99%、100% | 比較 `FilterMap`、先篩選再映射與從空切片逐步擴充的迴圈。`PartitionMap` 同時保留兩側，另看分流不均的成本 |
+| `Stop` | 4,096 筆，停止索引為 0、2,048、4,095 或不停 | 分別量測搜尋、累積、整數原樣回傳與十進位解析。只有 `TryMapParse` 和 `ParseLoop` 使用相同解析回呼與錯誤規則 |
+| `Payload` | 4,096 筆，位元組、整數、字串、32 位元組結構或指標 | `FilterMap` 原樣回傳，分別全捨棄與全保留。指標和字串不複製所指資料 |
+
+以每個案例的 `ns/op`、`B/op`、`allocs/op` 中位數判讀。`B/op` 是每次操作配置的總量，不是操作結束後仍存活的記憶體。可用 `-bench '^BenchmarkWorkload$/^Stop$/^first$/^TryMap$'` 單獨重測。
+
+### 最佳化候選（Go 1.26.2，darwin/arm64，Apple M3）
+
+- `TryMap`：65,536 筆整數首筆就失敗，仍和全部成功一樣配置 524,288 B/op。優先比較首筆成功才配置結果的做法，確認不重複呼叫回呼，也不拖慢成功路徑。
+- `PartitionMap`：10,000 筆整數平均分流配置 81,920 B/op，1:99 分流則配置 311,296 B/op。調整預留容量時，須同時檢查兩端極端分布與不同大小的輸出型別。
+- `FilterMap`：只保留 1% 時，逐步擴充的迴圈配置 1,984 B/op，低於預留整份的 81,920 B/op；全保留時卻升至 357,568 B/op。不能只看稀疏輸入就全面改用逐步擴充。
