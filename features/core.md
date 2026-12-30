@@ -1,6 +1,6 @@
 # Feature: core
 
-`source_commit: 32a0438` · `last_verified_at: 2026-10-14` · `verification_status: passed`
+`source_commit: 39566c5` · `last_verified_at: 2026-12-30` · `verification_status: passed`
 
 User goal: Optional/Maybe semantics, Rx-like MonadIO, Publisher pub/sub,
 fp function helpers, pattern matching.
@@ -18,6 +18,7 @@ fp function helpers, pattern matching.
 | MonadIO (Rx-like) | `monadIO.go` | `monadIO_test.go` |
 | Publisher | `publisher.go` | `publisher_test.go` |
 | fp functions + pattern matching | `fp.go` | `fp_test.go`, `fp_edge_test.go` |
+| Mapping + folds | `combinators.go` | `combinators_test.go`, `combinators_bench_test.go` |
 
 ## Drive
 
@@ -25,6 +26,7 @@ fp function helpers, pattern matching.
 go test -mod=mod -v -run 'TestMaybe|TestJust|TestOr|TestLet|TestIs|TestNone|TestFlat|TestCast|TestClone|TestSome|TestTo' .
 go test -mod=mod -v -run 'TestMonadIO|TestAtomBool' .
 go test -mod=mod -v -run 'TestPublisher' .
+go test -mod=mod -v -run '^TestCombinator' .
 go test -mod=mod -v -run 'TestCompose|TestPipe|TestFPFunctions|TestTrampoline|TestConcat|TestReject|TestMapIndexed|TestReduceIndexed|TestFlattenAndPrepend|TestPartition|TestSplitEvery|TestVariadic|TestCurry|TestComp|TestPatternMatching|TestZipErrors|TestPMap|TestDefProduct|TestNilTypeMatches|TestMergeForInterface|TestMinusForInterface|TestKeysForInterface|TestValuesForInterface|TestDistinctForInterface|TestExistsForInterface|TestIntersection' .
 ```
 
@@ -42,6 +44,9 @@ go test -mod=mod -v -run 'TestCompose|TestPipe|TestFPFunctions|TestTrampoline|Te
   OnNext delivery (Rx convention).
 - MonadIO `Just(1).FlatMap(f).Subscribe(...)` delivers mapped values via OnNext.
 - Publisher: `Publish` fans out to subscribers; unsubscribe during publish is safe.
+- `FindMap` stops at the first value `FilterMap` would keep, including zero.
+  `TryMap` returns no partial slice on error. `ReduceWhile` includes the stopping
+  step; `Scan` starts with the seed and ends with the `Reduce` result.
 - fp: `Compose`/`Pipe` ordering, `Distinct`, `Intersection`, `PMap` (concurrent;
   default worker count is bounded by NumCPU×8, override via `PMapOption`).
 - `InCaseOfRegex` precompiles the pattern at construction; an invalid pattern
