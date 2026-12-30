@@ -98,3 +98,28 @@ sh testdata/release/check.sh local
 確認根套件、`network`、`worker` 均通過，並逐一檢視 `combinators.go` 和 `sequence.go` 的未覆蓋路徑。外部使用測試會在暫存模組串接 `TryMap` 與 `Scan`，核對每一步的累計值，再編譯兩個子套件。`local` 以 `replace` 指向工作目錄；發布後改用 `sh testdata/release/check.sh v2.7.0` 驗證指定版本，不用本機原始碼替代。
 
 以目前穩定版在低負載時依序量測兩分支：`go test -mod=mod -run '^$' -bench '^Benchmark(Combinators|Composition|Sequence|FunctionalLaws)$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`。比較中位數與配置量，不以單次耗時作為發行門檻。
+
+## 第六階段：函式定律與分支差異測試
+
+兩分支用相同的固定亂數種子與邊界案例，分別對照手寫迴圈或位元組查表結果：
+
+- `Maybe`：有值時檢查左單位律；右單位律也涵蓋帶型別的空指標。
+- `Scan`、`MapAccum`、`ReduceWhile`：用順序會影響結果的運算核對每個前綴、停止當下的累積值及回呼次數。
+- `PartitionMap`、`ZipWith`、`Unfold`：檢查兩側順序、追加元素的獨立性、無效配對不呼叫回呼，以及產生上限與提前停止的差異。
+- `Difference`、`Intersection`：展開零組輸入時應回傳非 `nil` 空切片。三組輸入以第一組的出現順序去重，對照另外兩組的成員資格，涵蓋 255、256、257 筆的邊界。
+
+```sh
+go test -mod=mod -race -run '^Test(Combinator|Set|LargeSet|Difference|Intersection)' .
+go test -mod=mod -run '^$' -bench '^BenchmarkSetOperations$' -benchmem -benchtime=30ms -cpu=1 -count=5 .
+```
+
+基準以 255、256、512 筆部分重疊的位元組比較掃描與查表的耗時和配置量。兩側各有 192 個不同值、其中 128 個重疊，不代表其他型別或命中率的結果。
+
+在 `generics` 根目錄用 Go 1.18 以上執行下列命令。第一行以暫存模組同時引用兩份本機原始碼，比對 15 個組合函式在共同 `interface{}` 輸入下的結果，不改動任一分支的 `go.mod`。請把路徑換成 `non_generic` 工作目錄。
+
+```sh
+sh testdata/parity/check.sh /path/to/non_generic
+for target in MaybeLaws MapAccum PartitionMap ZipWith Unfold SetOperations; do
+    go test -mod=mod -run '^$' -fuzz "^Fuzz${target}$" -fuzztime=3s -parallel=2 . || exit 1
+done
+```

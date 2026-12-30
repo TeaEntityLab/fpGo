@@ -1,6 +1,6 @@
 # Feature: core
 
-`source_commit: ca00c71` · `last_verified_at: 2026-12-30` · `verification_status: passed`
+`source_commit: 8e4eadd` · `last_verified_at: 2026-12-30` · `verification_status: passed`
 
 User goal: Optional/Maybe semantics, Rx-like MonadIO, Publisher pub/sub,
 fp function helpers, pattern matching.
@@ -21,6 +21,7 @@ fp function helpers, pattern matching.
 | Mapping + folds | `combinators.go` | `combinators_test.go`, `combinators_bench_test.go` |
 | Sequence control | `sequence.go` | `sequence_test.go`, `sequence_fuzz_test.go`, `sequence_bench_test.go` |
 | Functional laws | `fp.go`, `maybe.go`, `combinators.go`, `sequence.go` | `fp_laws_test.go`, `fp_laws_fuzz_test.go`, `fp_laws_bench_test.go` |
+| Differential checks | `fp.go`, `combinators.go`, `sequence.go` | `combinator_laws_test.go`, `combinator_laws_fuzz_test.go`, `set_laws_test.go`, `set_laws_bench_test.go`, `testdata/parity/` |
 
 ## Drive
 
@@ -31,6 +32,7 @@ go test -mod=mod -v -run 'TestPublisher' .
 go test -mod=mod -v -run '^TestCombinator' .
 go test -mod=mod -v -run '^TestSequence|^FuzzSequence$' .
 go test -mod=mod -v -run '^(TestFunctionalLaws|TestMaybeLaws|FuzzFunctionalLaws)$' .
+go test -mod=mod -v -run '^Test(Set|LargeSet|Difference|Intersection)|^Fuzz(MaybeLaws|MapAccum|PartitionMap|ZipWith|Unfold|SetOperations)$' .
 go test -mod=mod -v -run 'TestCompose|TestPipe|TestFPFunctions|TestTrampoline|TestConcat|TestReject|TestMapIndexed|TestReduceIndexed|TestFlattenAndPrepend|TestPartition|TestSplitEvery|TestVariadic|TestCurry|TestComp|TestPatternMatching|TestZipErrors|TestPMap|TestDefProduct|TestNilTypeMatches|TestMergeForInterface|TestMinusForInterface|TestKeysForInterface|TestValuesForInterface|TestDistinctForInterface|TestExistsForInterface|TestIntersection' .
 ```
 
@@ -64,6 +66,10 @@ go test -mod=mod -v -run 'TestCompose|TestPipe|TestFPFunctions|TestTrampoline|Te
   groups' order. `Distinct` keeps first occurrences. `TryMap` and `TryReduce`
   stop at the same first error. Regrouping `Maybe` binds preserves absence
   and does not evaluate skipped callbacks.
+- Expanding zero sets into `Difference`, `Intersection` or `IntersectionForInterface`
+  returns a non-nil empty slice. For multiple byte sets, compare first-occurrence
+  order and membership with an independent lookup table on both sides of the
+  indexing threshold.
 - fp: `Compose`/`Pipe` ordering, `Distinct`, `Intersection`, `PMap` (concurrent;
   default worker count is bounded by NumCPU×8, override via `PMapOption`).
 - `InCaseOfRegex` precompiles the pattern at construction; an invalid pattern
@@ -88,3 +94,5 @@ go test -mod=mod -v -run 'TestCompose|TestPipe|TestFPFunctions|TestTrampoline|Te
 - For sequence costs: `go test -mod=mod -run '^$' -bench '^BenchmarkSequence$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`.
 - For byte properties: `go test -mod=mod -run '^$' -fuzz '^FuzzFunctionalLaws$' -fuzztime=3s -parallel=2 .`.
 - For equivalent pipelines: `go test -mod=mod -run '^$' -bench '^BenchmarkFunctionalLaws$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`.
+- For direct v1/v2 comparison, the six additional fuzz targets and set benchmarks,
+  see [phase 6](../COMBINATORS_PLAN.md#第六階段函式定律與分支差異測試).
