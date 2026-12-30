@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/ioutil"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -521,8 +522,8 @@ func (simpleAPISelf *SimpleAPIDef) decodeResponseBody(response *ResponseWithErro
 	if response.Response.StatusCode >= http.StatusBadRequest {
 		// Keep a short slice of the error body. The status alone hides the
 		// payload the server sent (validation JSON, plain-text reason).
-		snippet, readErr := io.ReadAll(io.LimitReader(response.Response.Body, 512))
-		_, _ = io.Copy(io.Discard, response.Response.Body)
+		snippet, readErr := ioutil.ReadAll(io.LimitReader(response.Response.Body, 512))
+		_, _ = io.Copy(ioutil.Discard, response.Response.Body)
 		if readErr != nil {
 			response.Err = readErr
 			return response
@@ -535,7 +536,7 @@ func (simpleAPISelf *SimpleAPIDef) decodeResponseBody(response *ResponseWithErro
 		return response
 	}
 
-	responseBody, readResponseErr := io.ReadAll(response.Response.Body)
+	responseBody, readResponseErr := ioutil.ReadAll(response.Response.Body)
 	if readResponseErr != nil {
 		response.Err = readResponseErr
 		return response

@@ -1,7 +1,7 @@
 package network
 
 import (
-	"io"
+	"io/ioutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -58,7 +58,7 @@ func TestSyncSimpleHTTPGetBodyReadableAfterReturn(t *testing.T) {
 
 	resp := NewSimpleHTTP().Get(server.URL)
 	assert.NoError(t, resp.Err)
-	body, err := io.ReadAll(resp.Response.Body)
+	body, err := ioutil.ReadAll(resp.Response.Body)
 	resp.Response.Body.Close()
 	assert.NoError(t, err, "body must stay readable until Close (cancel tied to body lifetime)")
 	assert.Equal(t, "hello", string(body))
@@ -79,7 +79,7 @@ func TestSyncDecodeResponseBodyDeserializesIntoTarget(t *testing.T) {
 	api.ResponseDeserializer = func(body []byte, target interface{}) (interface{}, error) {
 		return target, nil
 	}
-	body := io.NopCloser(strings.NewReader(`{"a":1}`))
+	body := ioutil.NopCloser(strings.NewReader(`{"a":1}`))
 	resp := &ResponseWithError{Response: &http.Response{StatusCode: 200, Status: "200 OK", Body: body}}
 	out := api.decodeResponseBody(resp, &struct{}{})
 	assert.NoError(t, out.Err)

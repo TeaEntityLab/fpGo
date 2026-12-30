@@ -1668,10 +1668,9 @@ func TestMaybeOverflowAndUnsupportedConversionsPorted(t *testing.T) {
 	_, err := maybeForConversion(uint64(math.MaxUint64)).ToInt()
 	assert.ErrorIs(t, err, ErrConversionSizeOverflow)
 
-	// float64->int32 on non_generic has no upper bound check (unlike float32 path).
 	got, err := maybeForConversion(float64(math.MaxFloat64)).ToInt32()
-	assert.NoError(t, err)
-	assert.Equal(t, int32(math.MaxInt32), got)
+	assert.ErrorIs(t, err, ErrConversionSizeOverflow)
+	assert.Zero(t, got)
 
 	valUint, err := maybeForConversion(int64(-1)).ToUint()
 	assert.Equal(t, uint(0), valUint)
@@ -1874,6 +1873,19 @@ func TestSomeDefToBoolWithUnsupportedTypePorted(t *testing.T) {
 	assert.Equal(t, ErrConversionUnsupported, err)
 }
 
+func TestToInt32FloatBounds(t *testing.T) {
+	for _, input := range []interface{}{float32(1 << 31), float64(math.MinInt32 - 1), math.Inf(1), math.NaN()} {
+		got, err := Maybe.Just(input).ToInt32()
+		assert.ErrorIs(t, err, ErrConversionSizeOverflow, "input %v", input)
+		assert.Zero(t, got)
+	}
+	for _, input := range []float64{math.MinInt32, math.MaxInt32} {
+		got, err := Maybe.Just(input).ToInt32()
+		assert.NoError(t, err)
+		assert.Equal(t, int32(input), got)
+	}
+}
+
 func TestSomeDefToInt32WithFloat32OverflowPorted(t *testing.T) {
 	m := maybeForConversion(float32(math.MaxInt32 * 2))
 	_, err := m.ToInt32()
@@ -2008,8 +2020,8 @@ func TestSomeDefToInt64WithUint64OverflowPorted(t *testing.T) {
 
 func TestSomeDefToInt64WithUintOverflowPorted(t *testing.T) {
 	// On 64-bit systems, uint can be > MaxInt64
-	if math.MaxUint > math.MaxInt64 {
-		m := maybeForConversion(uint(math.MaxUint))
+	if strconv.IntSize == 64 {
+		m := maybeForConversion(^uint(0))
 		_, err := m.ToInt64()
 		assert.Equal(t, ErrConversionSizeOverflow, err)
 	}
@@ -2222,8 +2234,8 @@ func TestToInt64WithUint64SuccessPorted(t *testing.T) {
 }
 
 func TestToInt64WithUintOverflowPorted(t *testing.T) {
-	if math.MaxUint > math.MaxInt64 {
-		m := maybeForConversion(uint(math.MaxUint))
+	if strconv.IntSize == 64 {
+		m := maybeForConversion(^uint(0))
 		_, err := m.ToInt64()
 		assert.Equal(t, ErrConversionSizeOverflow, err)
 	}
