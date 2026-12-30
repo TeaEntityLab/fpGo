@@ -10,6 +10,109 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestCombinatorMaybe(t *testing.T) {
+	calls := 0
+	fallback := func() interface{} { calls++; return 42 }
+	assert.Equal(t, 0, MaybeOrElse(Maybe.Just(0), fallback))
+	assert.Zero(t, calls)
+	assert.Equal(t, 42, MaybeOrElse(nil, fallback))
+	assert.Equal(t, 1, calls)
+
+	convert := func(n interface{}) MaybeDef {
+		return Maybe.Just(strconv.Itoa(*n.(*int)))
+	}
+	for _, m := range []MaybeDef{nil, None, Maybe.Just((*int)(nil))} {
+		out := MaybeFlatMap(m, convert)
+		assert.False(t, out.IsPresent())
+		assert.Equal(t, "missing", out.Or("missing"))
+	}
+	zero := 0
+	assert.Equal(t, "0", MaybeFlatMap(Maybe.Just(&zero), convert).Unwrap())
+	absent := MaybeFlatMap(Maybe.Just(0), func(interface{}) MaybeDef { return None })
+	assert.Same(t, &zero, MaybeOrElse(absent, func() interface{} { return &zero }))
+}
+
+func TestCombinatorMapAccum(t *testing.T) {
+	offset := func(pos, word interface{}) (interface{}, interface{}) {
+		return pos.(int) + len(word.(string)), strconv.Itoa(pos.(int)) + ":" + word.(string)
+	}
+	end, labels := MapAccum(offset, 3, "go", "", "fp")
+	assert.Equal(t, 7, end)
+	assert.Equal(t, []interface{}{"3:go", "5:", "5:fp"}, labels)
+	end, labels = MapAccum(offset, 3)
+	assert.Equal(t, 3, end)
+	assert.Equal(t, []interface{}{}, labels)
+}
+
+func TestCombinatorZipWith(t *testing.T) {
+	calls := 0
+	pair := func(a, b interface{}) interface{} {
+		calls++
+		return string(a.([]byte)) + strconv.Itoa(b.(int))
+	}
+	keys := []interface{}{[]byte("a"), []byte("a"), []byte("b")}
+	for _, tc := range []struct {
+		a, b []interface{}
+		err  error
+	}{
+		{nil, nil, ErrZipEmptyList}, {nil, []interface{}{1}, ErrZipEmptyList},
+		{keys, nil, ErrZipEmptyList}, {keys, []interface{}{1}, ErrZipLengthMismatch},
+		{keys[:1], []interface{}{1, 2}, ErrZipLengthMismatch},
+	} {
+		out, err := ZipWith(pair, tc.a, tc.b)
+		assert.Same(t, tc.err, err)
+		assert.Nil(t, out)
+	}
+	assert.Zero(t, calls)
+	out, err := ZipWith(pair, keys, []interface{}{2, 0, 2})
+	assert.NoError(t, err)
+	assert.Equal(t, []interface{}{"a2", "a0", "b2"}, out)
+	assert.Equal(t, 3, calls)
+}
+
+func TestCombinatorPartitionMap(t *testing.T) {
+	var visited []interface{}
+	parse := func(s interface{}) (interface{}, interface{}, bool) {
+		visited = append(visited, s)
+		n, err := strconv.Atoi(s.(string))
+		return n, s, err == nil
+	}
+	input := []interface{}{"x", "0", "y", "2", "2", "z"}
+	valid, invalid := PartitionMap(parse, input...)
+	assert.Equal(t, input, visited)
+	assert.Equal(t, []interface{}{0, 2, 2}, valid)
+	_ = append(valid, 99) // Appending to the left must not overwrite the right.
+	assert.Equal(t, []interface{}{"x", "y", "z"}, invalid)
+	valid, invalid = PartitionMap(parse)
+	assert.Equal(t, []interface{}{}, valid)
+	assert.Equal(t, []interface{}{}, invalid)
+	left, right := PartitionMap(func(n interface{}) (interface{}, interface{}, bool) { return nil, nil, n == 0 }, 1, 0)
+	assert.Equal(t, []interface{}{nil}, left)
+	assert.Equal(t, []interface{}{nil}, right)
+}
+
+func TestCombinatorStateAndPartitionLaws(t *testing.T) {
+	law := func(values []int, seed int) bool {
+		input := make([]interface{}, len(values))
+		for i, n := range values {
+			input[i] = n
+		}
+		add := func(s, n interface{}) interface{} { return s.(int) + n.(int) }
+		end, before := MapAccum(func(s, n interface{}) (interface{}, interface{}) { return add(s, n), s }, seed, input...)
+		scan := Scan(add, seed, input...)
+		if end != scan[len(input)] || !assert.ObjectsAreEqual(before, scan[:len(input)]) {
+			return false
+		}
+		even := func(n interface{}) bool { return n.(int)%2 == 0 }
+		a, b := PartitionMap(func(n interface{}) (interface{}, interface{}, bool) { return n, n, even(n) }, input...)
+		want := Partition(even, input...)
+		return assert.ObjectsAreEqual(a, want[0]) && assert.ObjectsAreEqual(b, want[1])
+	}
+	if err := quick.Check(law, &quick.Config{Rand: rand.New(rand.NewSource(2))}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCombinatorPartialMapping(t *testing.T) {
 	var visited []interface{}
 	parse := func(s interface{}) (interface{}, bool) {

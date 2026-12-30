@@ -2,6 +2,7 @@ package fpgo
 
 import (
 	"errors"
+	"strconv"
 	"testing"
 )
 
@@ -10,7 +11,95 @@ var (
 	combValue interface{}
 	combOK    bool
 	combErr   error
+	combOther []interface{}
+	combMaybe MaybeDef
 )
+
+func BenchmarkComposition(b *testing.B) {
+	fallback := func() interface{} { return len(strconv.Itoa(12345)) }
+	double := func(n interface{}) MaybeDef { return Maybe.Just(n.(int) * 2) }
+	for _, tc := range []struct {
+		name string
+		m    MaybeDef
+	}{{"present", Maybe.Just(1)}, {"missing", None}} {
+		b.Run("MaybeOrElse/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				combValue = MaybeOrElse(tc.m, fallback)
+			}
+		})
+		b.Run("OrEager/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				combValue = tc.m.Or(fallback())
+			}
+		})
+		b.Run("MaybeFlatMap/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				combMaybe = MaybeFlatMap(tc.m, double)
+			}
+		})
+	}
+
+	input := make([]interface{}, 256)
+	for i := range input {
+		input[i] = i
+	}
+	step := func(s, n interface{}) (interface{}, interface{}) { return s.(int) + n.(int), s }
+	b.Run("MapAccum/fused", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			combValue, combSlice = MapAccum(step, 0, input...)
+		}
+	})
+	b.Run("MapAccum/loop", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			var s interface{} = 0
+			out := make([]interface{}, len(input))
+			for j, n := range input {
+				s, out[j] = step(s, n)
+			}
+			combValue, combSlice = s, out
+		}
+	})
+	add := func(a, b interface{}) interface{} { return a.(int) + b.(int) }
+	b.Run("ZipWith/pairs", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			combSlice, combErr = ZipWith(add, input, input)
+		}
+	})
+	b.Run("ZipWith/loop", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			out := make([]interface{}, len(input))
+			for j, n := range input {
+				out[j] = add(n, input[j])
+			}
+			combSlice = out
+		}
+	})
+	inc := func(n interface{}) interface{} { return n.(int) + 1 }
+	dec := func(n interface{}) interface{} { return n.(int) - 1 }
+	for _, tc := range []struct {
+		name string
+		mask int
+	}{{"balanced", 1}, {"allLeft", 0}} {
+		left := func(n interface{}) bool { return n.(int)&tc.mask == 0 }
+		split := func(n interface{}) (interface{}, interface{}, bool) {
+			if left(n) {
+				return inc(n), nil, true
+			}
+			return nil, dec(n), false
+		}
+		b.Run("PartitionMap/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				combSlice, combOther = PartitionMap(split, input...)
+			}
+		})
+		b.Run("PartitionThenMap/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				parts := Partition(left, input...)
+				combSlice, combOther = Map(inc, parts[0]...), Map(dec, parts[1]...)
+			}
+		})
+	}
+}
 
 func BenchmarkCombinators(b *testing.B) {
 	input := make([]interface{}, 256)
