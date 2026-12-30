@@ -73,10 +73,50 @@ func PartitionMap(fn func(interface{}) (left, right interface{}, useLeft bool), 
 // FilterMap maps input from left to right, keeping only results marked true.
 // It returns a non-nil empty slice if no values are kept.
 func FilterMap(fn func(interface{}) (interface{}, bool), input ...interface{}) []interface{} {
-	result := make([]interface{}, 0, len(input))
-	for _, v := range input {
-		if mapped, keep := fn(v); keep {
-			result = append(result, mapped)
+	// Keep the first match locally until we have a spacing estimate.
+	var first interface{}
+	firstIndex := -1
+	for i, v := range input {
+		mapped, keep := fn(v)
+		if !keep {
+			continue
+		}
+		if firstIndex < 0 {
+			first, firstIndex = mapped, i
+			continue
+		}
+
+		tail := input[i+1:]
+		skipped := i - firstIndex - 1
+		result := make([]interface{}, 2, 2+len(tail)/(1+skipped/4))
+		result[0], result[1] = first, mapped
+		if cap(result) < 2+len(tail) {
+			return filterMapSparse(fn, tail, result)
+		}
+		for _, item := range tail {
+			if x, ok := fn(item); ok {
+				result = append(result, x)
+			}
+		}
+		return result
+	}
+	if firstIndex >= 0 {
+		return []interface{}{first}
+	}
+	return []interface{}{}
+}
+
+// A wide initial gap suggests sparse output. If the tail turns dense,
+// grow once to the maximum remaining size instead of repeatedly copying.
+func filterMapSparse(fn func(interface{}) (interface{}, bool), tail, result []interface{}) []interface{} {
+	for i, v := range tail {
+		if x, ok := fn(v); ok {
+			if len(result) == cap(result) {
+				out := make([]interface{}, len(result), len(result)+(len(tail)-i))
+				copy(out, result)
+				result = out
+			}
+			result = append(result, x)
 		}
 	}
 	return result
@@ -95,9 +135,17 @@ func FindMap(fn func(interface{}) (interface{}, bool), input ...interface{}) (in
 // TryMap maps input in order, returning nil and the first error on failure.
 // Empty input succeeds with a non-nil empty slice.
 func TryMap(fn func(interface{}) (interface{}, error), input ...interface{}) ([]interface{}, error) {
+	if len(input) == 0 {
+		return []interface{}{}, nil
+	}
+	first, err := fn(input[0])
+	if err != nil {
+		return nil, err
+	}
 	result := make([]interface{}, len(input))
-	for i, v := range input {
-		mapped, err := fn(v)
+	result[0] = first
+	for i := 1; i < len(input); i++ {
+		mapped, err := fn(input[i])
 		if err != nil {
 			return nil, err
 		}

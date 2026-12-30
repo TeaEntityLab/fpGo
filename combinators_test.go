@@ -141,6 +141,18 @@ func TestCombinatorPartialMapping(t *testing.T) {
 	assert.Nil(t, value)
 }
 
+func TestCombinatorFilterMapChangingDensity(t *testing.T) {
+	input := []interface{}{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
+	var visited []interface{}
+	got := FilterMap(func(v interface{}) (interface{}, bool) {
+		visited = append(visited, v)
+		n := v.(int)
+		return strconv.Itoa(n), n == 0 || n >= 7
+	}, input...)
+	assert.Equal(t, []interface{}{"0", "7", "8", "9", "10", "11"}, got)
+	assert.Equal(t, input, visited)
+}
+
 func TestCombinatorTryMap(t *testing.T) {
 	values, err := TryMap(func(s interface{}) (interface{}, error) {
 		return strconv.Atoi(s.(string))

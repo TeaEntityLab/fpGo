@@ -98,6 +98,29 @@ func benchmarkKeep(b *testing.B) {
 	}
 }
 
+// Contrast clustered matches with the evenly spaced Keep workloads.
+func BenchmarkMappingOrder(b *testing.B) {
+	input := make([]interface{}, 10000)
+	for i := range input {
+		input[i] = i
+	}
+	for _, tc := range []struct {
+		name string
+		keep func(int) bool
+	}{
+		{"front", func(i int) bool { return i < 100 }},
+		{"back", func(i int) bool { return i >= 9900 }},
+		{"denseTail", func(i int) bool { return i == 0 || i >= 100 }},
+	} {
+		pick := func(v interface{}) (interface{}, bool) { return v, tc.keep(v.(int)) }
+		b.Run(tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				combSlice = FilterMap(pick, input...)
+			}
+		})
+	}
+}
+
 func benchmarkStop(b *testing.B) {
 	const size = 4096
 	input := make([]interface{}, size)
