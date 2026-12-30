@@ -2,6 +2,7 @@ package fpgo
 
 import (
 	"errors"
+	"strconv"
 	"testing"
 )
 
@@ -10,7 +11,96 @@ var (
 	combValue int
 	combOK    bool
 	combErr   error
+	combOther []int
+	combMaybe MaybeDef[int]
 )
+
+func BenchmarkComposition(b *testing.B) {
+	present := JustGenerics(1)
+	missing := MaybeFlatMap(JustGenerics((*int)(nil)), func(p *int) MaybeDef[int] { return JustGenerics(*p) })
+	fallback := func() int { return len(strconv.Itoa(12345)) }
+	double := func(n int) MaybeDef[int] { return JustGenerics(n * 2) }
+	for _, tc := range []struct {
+		name string
+		m    MaybeDef[int]
+	}{{"present", present}, {"missing", missing}} {
+		b.Run("MaybeOrElse/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				combValue = MaybeOrElse(tc.m, fallback)
+			}
+		})
+		b.Run("OrEager/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				combValue = tc.m.Or(fallback())
+			}
+		})
+		b.Run("MaybeFlatMap/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				combMaybe = MaybeFlatMap(tc.m, double)
+			}
+		})
+	}
+
+	input := make([]int, 256)
+	for i := range input {
+		input[i] = i
+	}
+	step := func(s, n int) (int, int) { return s + n, s }
+	b.Run("MapAccum/fused", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			combValue, combSlice = MapAccum(step, 0, input...)
+		}
+	})
+	b.Run("MapAccum/loop", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			s, out := 0, make([]int, len(input))
+			for j, n := range input {
+				s, out[j] = step(s, n)
+			}
+			combValue, combSlice = s, out
+		}
+	})
+	add := func(a, b int) int { return a + b }
+	b.Run("ZipWith/pairs", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			combSlice, combErr = ZipWith(add, input, input)
+		}
+	})
+	b.Run("ZipWith/loop", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			out := make([]int, len(input))
+			for j, n := range input {
+				out[j] = add(n, input[j])
+			}
+			combSlice = out
+		}
+	})
+	inc := func(n int) int { return n + 1 }
+	dec := func(n int) int { return n - 1 }
+	for _, tc := range []struct {
+		name string
+		mask int
+	}{{"balanced", 1}, {"allLeft", 0}} {
+		left := func(n int) bool { return n&tc.mask == 0 }
+		split := func(n int) (int, int, bool) {
+			if left(n) {
+				return inc(n), 0, true
+			}
+			return 0, dec(n), false
+		}
+		b.Run("PartitionMap/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				combSlice, combOther = PartitionMap(split, input...)
+			}
+		})
+		b.Run("PartitionThenMap/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				parts := Partition(left, input...)
+				combSlice, combOther = Map(inc, parts[0]...), Map(dec, parts[1]...)
+			}
+		})
+	}
+}
 
 func BenchmarkCombinators(b *testing.B) {
 	input := make([]int, 256)

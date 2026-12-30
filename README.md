@@ -46,7 +46,7 @@ Thus I implemented fpGo. I hope you would like it :)
 
 * Pattern matching
 
-* Fp functions, including [FilterMap, FindMap, TryMap, ReduceWhile and Scan](COMBINATORS_PLAN.md)
+* Fp functions, including [mapping, folding, zipping and partitioning](COMBINATORS_PLAN.md)
 
 
 
@@ -353,6 +353,31 @@ close(ch)
 // Timeout cases
 // Result would be 0 (zero value, timeout)
 actual, err = AskNewGenerics[interface{}, int](-1).AskOnceWithTimeout(actorRoot, timeout)
+```
+
+## Lazy fallback and cross-type chaining
+
+```go
+label := fpgo.MaybeFlatMap(fpgo.JustGenerics(0), func(n int) fpgo.MaybeDef[string] {
+    return fpgo.JustGenerics(strconv.Itoa(n))
+})
+text := fpgo.MaybeOrElse(label, func() string { return "missing" }) // "0"; fallback skipped
+```
+
+## Stateful mapping, pairing and splitting
+
+```go
+total, offsets := fpgo.MapAccum(func(pos int, word string) (int, int) {
+    return pos + len(word), pos
+}, 0, "Go", "Lean", "Haskell") // 13, [0 2 6]
+
+sums, err := fpgo.ZipWith(func(a, b int) int { return a + b },
+    []int{1, 1}, []int{2, 3}) // [3 4], nil; same input errors as Zip
+
+numbers, invalid := fpgo.PartitionMap(func(s string) (int, string, bool) {
+    n, err := strconv.Atoi(s)
+    return n, s, err == nil // true selects the left output
+}, "3", "bad", "0") // [3 0], [bad]
 ```
 
 ## Mapping and folding from left to right

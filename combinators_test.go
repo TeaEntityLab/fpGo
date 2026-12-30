@@ -10,6 +10,106 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestCombinatorMaybe(t *testing.T) {
+	calls := 0
+	fallback := func() int { calls++; return 42 }
+	assert.Equal(t, 0, MaybeOrElse(JustGenerics(0), fallback))
+	assert.Zero(t, calls)
+	assert.Equal(t, 42, MaybeOrElse(nil, fallback))
+	assert.Equal(t, 1, calls)
+
+	convert := func(n *int) MaybeDef[string] {
+		return JustGenerics(strconv.Itoa(*n))
+	}
+	for _, m := range []MaybeDef[*int]{nil, JustGenerics((*int)(nil))} {
+		out := MaybeFlatMap(m, convert)
+		assert.False(t, out.IsPresent())
+		assert.Equal(t, "missing", out.Or("missing"))
+	}
+	zero := 0
+	assert.Equal(t, "0", MaybeFlatMap(JustGenerics(&zero), convert).Unwrap())
+	absent := MaybeFlatMap(JustGenerics(0), func(int) MaybeDef[*int] {
+		return JustGenerics((*int)(nil))
+	})
+	assert.Same(t, &zero, MaybeOrElse(absent, func() *int { return &zero }))
+}
+
+func TestCombinatorMapAccum(t *testing.T) {
+	offset := func(pos int, word string) (int, string) {
+		return pos + len(word), strconv.Itoa(pos) + ":" + word
+	}
+	end, labels := MapAccum(offset, 3, "go", "", "fp")
+	assert.Equal(t, 7, end)
+	assert.Equal(t, []string{"3:go", "5:", "5:fp"}, labels)
+	end, labels = MapAccum(offset, 3)
+	assert.Equal(t, 3, end)
+	assert.Equal(t, []string{}, labels)
+}
+
+func TestCombinatorZipWith(t *testing.T) {
+	calls := 0
+	pair := func(a []byte, b int) string {
+		calls++
+		return string(a) + strconv.Itoa(b)
+	}
+	keys := [][]byte{{'a'}, {'a'}, {'b'}}
+	for _, tc := range []struct {
+		a   [][]byte
+		b   []int
+		err error
+	}{
+		{nil, nil, ErrZipEmptyList}, {nil, []int{1}, ErrZipEmptyList},
+		{keys, nil, ErrZipEmptyList}, {keys, []int{1}, ErrZipLengthMismatch},
+		{keys[:1], []int{1, 2}, ErrZipLengthMismatch},
+	} {
+		out, err := ZipWith(pair, tc.a, tc.b)
+		assert.Same(t, tc.err, err)
+		assert.Nil(t, out)
+	}
+	assert.Zero(t, calls)
+	out, err := ZipWith(pair, keys, []int{2, 0, 2})
+	assert.NoError(t, err)
+	assert.Equal(t, []string{"a2", "a0", "b2"}, out)
+	assert.Equal(t, 3, calls)
+}
+
+func TestCombinatorPartitionMap(t *testing.T) {
+	var visited []string
+	parse := func(s string) (int, string, bool) {
+		visited = append(visited, s)
+		n, err := strconv.Atoi(s)
+		return n, s, err == nil
+	}
+	input := []string{"x", "0", "y", "2", "2", "z"}
+	valid, invalid := PartitionMap(parse, input...)
+	assert.Equal(t, input, visited)
+	assert.Equal(t, []int{0, 2, 2}, valid)
+	assert.Equal(t, []string{"x", "y", "z"}, invalid)
+	valid, invalid = PartitionMap(parse)
+	assert.Equal(t, []int{}, valid)
+	assert.Equal(t, []string{}, invalid)
+	left, right := PartitionMap(func(n int) (*int, *int, bool) { return nil, nil, n == 0 }, 1, 0)
+	assert.Equal(t, []*int{nil}, left)
+	assert.Equal(t, []*int{nil}, right)
+}
+
+func TestCombinatorStateAndPartitionLaws(t *testing.T) {
+	law := func(input []int, seed int) bool {
+		end, before := MapAccum(func(s, n int) (int, int) { return s + n, s }, seed, input...)
+		scan := Scan(func(s, n int) int { return s + n }, seed, input...)
+		if end != scan[len(input)] || !assert.ObjectsAreEqual(before, scan[:len(input)]) {
+			return false
+		}
+		even := func(n int) bool { return n%2 == 0 }
+		a, b := PartitionMap(func(n int) (int, int, bool) { return n, n, even(n) }, input...)
+		want := Partition(even, input...)
+		return assert.ObjectsAreEqual(a, want[0]) && assert.ObjectsAreEqual(b, want[1])
+	}
+	if err := quick.Check(law, &quick.Config{Rand: rand.New(rand.NewSource(2))}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCombinatorPartialMapping(t *testing.T) {
 	var visited []string
 	parse := func(s string) (int, bool) {

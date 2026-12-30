@@ -25,8 +25,24 @@
 - 執行 `go test -mod=mod -race -run 'TestCombinator' .` 與 `go vet -mod=mod .`。
 - 執行 `go test -mod=mod -run '^$' -bench '^BenchmarkCombinators$' -benchmem -cpu=1 -count=5 .`。比較手寫迴圈，另以 `Filter` 再 `Map` 對照融合操作。輸入建立不計時，分開觀察短路與完整走訪。比較相同分支的耗時與配置量，不假設回呼比迴圈快。
 
-## 後續候選（尚未納入第一階段）
+## 第二階段：延遲備援、狀態與分流
 
-1. **組合能力**：`MaybeOrElse` 延遲備援、`MaybeFlatMap` 跨型別串接、`MapAccum` 同時產出狀態與結果。設計 `ZipWith` 時先決定長度不等的處理方式；`PartitionMap` 需確認兩側型別與配置成本。
-2. **序列控制**：有實際用途再加入 `Unfold`、`Span`、`Break`、`TryReduce`、`Intersperse`。先界定無限產生、slice 共用與失敗回傳的行為。
-3. **持續驗證**：每批都附帶性質測試與基準。泛型分支可再加入原生 fuzzing；不為此改動非泛型分支的工具鏈。
+| 操作 | 回呼 | 結果 |
+| --- | --- | --- |
+| `MaybeOrElse(m, fallback)` | `() → T` | 有值就直接取出，包含零值；`m` 為 nil 或缺值時才呼叫一次備援函式 |
+| `MaybeFlatMap(m, fn)` | `T → MaybeDef[R]` | 有值就直接回傳回呼的結果，不再包一層；nil 或缺值時跳過回呼，保留缺值 |
+| `MapAccum(fn, initial, input...)` | `(S, T) → (S, R)` | 回傳最後的狀態與每一步的輸出；空輸入回傳初始狀態與非 nil 空 slice |
+| `ZipWith(fn, a, b)` | `(A, B) → R` | 按位置配對，保留重複值。任一側為空回傳 `ErrZipEmptyList`，其餘長度不等回傳 `ErrZipLengthMismatch`；失敗時結果為 nil，不執行回呼 |
+| `PartitionMap(fn, input...)` | `T → (L, R, useLeft)` | 每筆只呼叫一次，為真取左值，為假取右值。兩側各自保留順序，沒有元素的一側是非 nil 空 slice |
+
+例如，解析 `"3", "bad", "0"` 時，`PartitionMap` 可同時取得整數 `[3, 0]` 和無法解析的原文 `["bad"]`。`ZipWith` 沿用 `Zip` 的錯誤規則，不會默默截短輸入。`MapAccum` 的輸出不必和狀態同型別，也不會像 `Scan` 一樣多放一筆初始值。
+
+### 驗收與量測
+
+- 沿用第一階段的測試與靜態檢查。以 `Scan` 比對 `MapAccum` 的累積順序，以 `Partition` 比對兩側順序，並驗證缺值、零值、重複值及短路行為。
+- `go test -mod=mod -run '^$' -bench '^BenchmarkComposition$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`
+- 分別量測有值與缺值的 `Maybe`、手寫迴圈與組合函式，以及平均分流和全在左側的 `PartitionMap`。泛型版的兩側可用不同型別，分布不均時可能需要擴充 slice；非泛型版共用一個底層陣列，限制左側容量，避免附加元素時覆寫右側。
+
+## 後續候選
+
+有實際用途再加入 `Unfold`、`Span`、`Break`、`TryReduce`、`Intersperse`。先界定無限產生、slice 共用與失敗回傳的行為。每批都附帶性質測試與基準。泛型分支可再加入原生 fuzzing；不為此改動非泛型分支的工具鏈。
