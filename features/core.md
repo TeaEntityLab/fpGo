@@ -1,6 +1,6 @@
 # Feature: core
 
-`source_commit: dd86bd7` · `last_verified_at: 2026-12-30` · `verification_status: passed`
+`source_commit: c244178` · `last_verified_at: 2026-12-30` · `verification_status: passed`
 
 User goal: Optional/Maybe semantics, Rx-like MonadIO, Publisher pub/sub,
 fp function helpers, pattern matching.
@@ -19,6 +19,7 @@ fp function helpers, pattern matching.
 | Publisher | `publisher.go` | `publisher_test.go` |
 | fp functions + pattern matching | `fp.go` | `fp_test.go`, `fp_edge_test.go` |
 | Mapping + folds | `combinators.go` | `combinators_test.go`, `combinators_bench_test.go` |
+| Sequence control | `sequence.go` | `sequence_test.go`, `sequence_fuzz_test.go`, `sequence_bench_test.go` |
 
 ## Drive
 
@@ -27,6 +28,7 @@ go test -mod=mod -v -run 'TestMaybe|TestJust|TestOr|TestLet|TestIs|TestNone|Test
 go test -mod=mod -v -run 'TestMonadIO|TestAtomBool' .
 go test -mod=mod -v -run 'TestPublisher' .
 go test -mod=mod -v -run '^TestCombinator' .
+go test -mod=mod -v -run '^TestSequence|^FuzzSequence$' .
 go test -mod=mod -v -run 'TestCompose|TestPipe|TestFPFunctions|TestTrampoline|TestConcat|TestReject|TestMapIndexed|TestReduceIndexed|TestFlattenAndPrepend|TestPartition|TestSplitEvery|TestVariadic|TestCurry|TestComp|TestPatternMatching|TestZipErrors|TestPMap|TestDefProduct|TestNilTypeMatches|TestMergeForInterface|TestMinusForInterface|TestKeysForInterface|TestValuesForInterface|TestDistinctForInterface|TestExistsForInterface|TestIntersection' .
 ```
 
@@ -51,6 +53,10 @@ go test -mod=mod -v -run 'TestCompose|TestPipe|TestFPFunctions|TestTrampoline|Te
   absence across types. `MapAccum` emits one output per step. `ZipWith` uses
   `Zip` errors before mapping any pairs. `PartitionMap` keeps the left result
   on true and the right on false, preserving order on both sides.
+- `TryReduce` stops at the first error and discards partial results. `Span`
+  splits before the first false and `Break` before the first true, returning
+  capacity-limited views. `Unfold` emits at most the specified limit and skips
+  the stopping step. `Intersperse` inserts separators only between items.
 - fp: `Compose`/`Pipe` ordering, `Distinct`, `Intersection`, `PMap` (concurrent;
   default worker count is bounded by NumCPU×8, override via `PMapOption`).
 - `InCaseOfRegex` precompiles the pattern at construction; an invalid pattern
@@ -71,3 +77,5 @@ go test -mod=mod -v -run 'TestCompose|TestPipe|TestFPFunctions|TestTrampoline|Te
 - `go test -v` output per regex above.
 - For conversions, the consistency test file is the oracle — do not weaken it.
 - For composition costs: `go test -mod=mod -run '^$' -bench '^BenchmarkComposition$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`.
+- For sequence laws: `go test -mod=mod -run '^$' -fuzz '^FuzzSequence$' -fuzztime=3s -parallel=2 .`.
+- For sequence costs: `go test -mod=mod -run '^$' -bench '^BenchmarkSequence$' -benchmem -benchtime=30ms -cpu=1 -count=5 .`.
