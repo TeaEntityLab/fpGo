@@ -46,7 +46,7 @@ Thus I implemented fpGo. I hope you would like it :)
 
 * Pattern matching
 
-* Fp functions
+* Fp functions, including [FilterMap, FindMap, TryMap, ReduceWhile and Scan](COMBINATORS_PLAN.md)
 
 
 
@@ -353,6 +353,24 @@ close(ch)
 // Timeout cases
 // Result would be 0 (zero value, timeout)
 actual, err = AskNewGenerics[interface{}, int](-1).AskOnceWithTimeout(actorRoot, timeout)
+```
+
+## Mapping and folding from left to right
+
+```go
+parse := func(s string) (int, bool) {
+    n, err := strconv.Atoi(s)
+    return n, err == nil
+}
+items := []string{"bad", "0", "7"}
+numbers := fpgo.FilterMap(parse, items...)           // [0 7]
+first, found := fpgo.FindMap(parse, items...)        // 0, true
+all, err := fpgo.TryMap(strconv.Atoi, items...)      // nil, error on "bad"
+
+totals := fpgo.Scan(func(sum, n int) int { return sum + n }, 0, 1, 2, 4) // [0 1 3 7]
+total := fpgo.ReduceWhile(func(sum, n int) (int, bool) {
+    return sum + n, sum+n < 3
+}, 0, 1, 2, 4) // 3; the stopping step counts
 ```
 
 ## Compose
